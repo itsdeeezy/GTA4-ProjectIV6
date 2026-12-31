@@ -1,5 +1,5 @@
 // VI Street for GTA IV (ScriptHookDotNet) - GTA 6's greet / antagonize, the root of its street life (GTA 6 bundle,
-// 2026-11-25; E:\LivingCity\research\gta6\GTA6_ADAPTATION.md 1-2, CATALOGUE_transcripts.md "Greet / antagonize").
+// 2026-11-25; GTA6_ADAPTATION.md 1-2, CATALOGUE_transcripts.md "Greet / antagonize").
 //   - aim at a person with no gun in your hands (right mouse / LT): a small card shows who they are to the street (LOCAL,
 //     TOURIST, HOMELESS, LCPD, the gang's name, a job) with GREET (G / D-pad Up) and ANTAGONIZE (H / D-pad Down).
 //   - a greet is a short two-way exchange in the game's own voices: Niko says hi, they answer in character (friendly, or

@@ -749,3 +749,244 @@ aside button.discord:hover {
     padding-top: 7px;
   }
 }
+.presets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.presets button.option {
+  min-height: 96px;
+  padding: 13px 15px;
+}
+.presets button.option:hover,
+.sample button.option:hover {
+  border-color: #ff98bf;
+}
+main button.discord {
+  background: #5865f2;
+  color: white;
+}
+main button.discord:hover {
+  background: #4854d6;
+}
+.snowcard {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  overflow: hidden;
+  background: var(--panel);
+  border-radius: 15px;
+  border: 1px solid var(--line);
+}
+.snowcard img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  max-height: 270px;
+}
+.snowcard div {
+  padding: 22px;
+}
+.snowcard p {
+  color: #d8dcf2;
+}
+.compare {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.count3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.count4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.sample {
+  position: relative;
+}
+.sample .option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+}
+.still {
+  display: flex;
+  aspect-ratio: 16/9;
+  width: 100%;
+  overflow: hidden;
+  background: #121420;
+}
+.still img {
+  object-fit: cover;
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+.copy {
+  padding: 12px 14px;
+}
+.copy b {
+  font-size: 15px;
+}
+.copy small {
+  line-height: 1.4;
+}
+.copy .between {
+  gap: 4px;
+}
+.tick {
+  display: flex;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #626880;
+  align-items: center;
+  justify-content: center;
+}
+.tick svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0;
+}
+[aria-pressed="true"] .tick {
+  background: var(--pink);
+  border-color: var(--pink);
+}
+[aria-pressed="true"] .tick svg {
+  opacity: 1;
+  stroke: #200c19;
+  stroke-width: 3;
+}
+.zoom {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 5px;
+  border-radius: 7px;
+  color: white;
+  background: #090b16cf;
+  border: 1px solid #fff4;
+}
+.zoom:hover {
+  background: #232639;
+}
+.swatch {
+  display: flex;
+  height: 20px;
+}
+.swatch i {
+  flex: 1;
+}
+#lightbox {
+  width: fit-content;
+  max-width: 94vw;
+  padding: 15px;
+}
+.expanded {
+  display: flex;
+  gap: 9px;
+  margin: 12px 0;
+}
+.expanded img {
+  min-width: 0;
+  max-height: 64vh;
+  max-width: 86vw;
+  object-fit: contain;
+  border-radius: 9px;
+}
+.expanded img:not(:only-child) {
+  max-width: 42vw;
+}
+dialog .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 1090px) {
+  .count4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .copy {
+    padding: 10px;
+  }
+  .presets button.option {
+    padding: 11px;
+  }
+  .option b {
+    font-size: 14px;
+  }
+}
+.radar .still img {
+  transform: scale(3.9);
+  transform-origin: bottom left;
+}
+.radar .still img[src$="gtaphone.jpg"] {
+  transform: scale(3);
+}
+.modern .still {
+  width: 36%;
+  aspect-ratio: 1;
+  flex: none;
+}
+.modern .still img[src$="gtaphone.jpg"] {
+  transform: scale(1.8);
+  transform-origin: bottom right;
+}
+.modern .option {
+  flex-direction: row;
+  align-items: center;
+}
+.modern .zoom {
+  right: auto;
+  left: 6px;
+  top: 6px;
+}
+.modern .copy {
+  flex: 1;
+}
+.modern .copy small {
+  font-size: 12px;
+}
+@media (max-width: 920px) {
+  .modern .still {
+    width: 30%;
+    aspect-ratio: 0.7;
+  }
+  .modern .still img[src$="gtaphone.jpg"] {
+    object-position: 100% 50%;
+  }
+  .modern .copy {
+    padding: 8px;
+  }
+}
+
+.modern .still img[src$="gtaphone.jpg"] {
+  object-position: 100% 50%;
+}
+.hud .still img {
+  transform-origin: top right;
+  transform: scale(1.7);
+}
+.hud .still img[src$="gtaphone.jpg"] {
+  transform: scale(3.6);
+}
+.hud .zoom {
+  right: auto;
+  left: 8px;
+}
+@media (min-width: 1091px) {
+  .modern .still {
+    width: 30%;
+    aspect-ratio: 1.12;
+  }
+  .handset .copy {
+    padding: 9px 10px;
+  }
+  .handset .copy small {
+    font-size: 12px;
+  }
+}

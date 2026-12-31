@@ -2,6 +2,7 @@
 mod game;
 mod package;
 mod settings;
+mod snow;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -105,6 +106,50 @@ fn app() -> Result<()> {
                 "/liberty.png" => (
                     "image/png",
                     std::borrow::Cow::Borrowed(include_bytes!("../ui/liberty.png")),
+                ),
+                "/previews/classic.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/classic.jpg")),
+                ),
+                "/previews/driving.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/driving.jpg")),
+                ),
+                "/previews/gtaphone.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/gtaphone.jpg")),
+                ),
+                "/previews/kcorner.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/kcorner.jpg")),
+                ),
+                "/previews/map.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/map.jpg")),
+                ),
+                "/previews/options.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/options.jpg")),
+                ),
+                "/previews/original.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/original.jpg")),
+                ),
+                "/previews/stock.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/stock.jpg")),
+                ),
+                "/previews/touch.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/touch.jpg")),
+                ),
+                "/previews/vanilla.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/vanilla.jpg")),
+                ),
+                "/previews/wanted.jpg" => (
+                    "image/jpeg",
+                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/wanted.jpg")),
                 ),
                 _ => ("text/plain", std::borrow::Cow::Borrowed(&[])),
             };
@@ -232,14 +277,18 @@ fn app() -> Result<()> {
                             game::repair(&cfg.root)?;
                             send(&proxy, json!({"repairStarted":true}));
                         }
-                        "package" => {
-                            if let Some(dest) = rfd::FileDialog::new()
-                                .set_parent(&window)
-                                .set_title("Save the Project IV6 package")
-                                .add_filter("ZIP", &["zip"])
-                                .set_file_name("Project IV6 1.5.zip")
-                                .save_file()
-                            {
+                        "package" | "quickzip" => {
+                            let dest = if action == "quickzip" {
+                                Some(std::env::current_exe()?.with_file_name("Project IV6 1.5.zip"))
+                            } else {
+                                rfd::FileDialog::new()
+                                    .set_parent(&window)
+                                    .set_title("Save the Project IV6 package")
+                                    .add_filter("ZIP", &["zip"])
+                                    .set_file_name("Project IV6 1.5.zip")
+                                    .save_file()
+                            };
+                            if let Some(dest) = dest {
                                 busy = true;
                                 let stop = Arc::new(AtomicBool::new(false));
                                 cancel = Some(stop.clone());

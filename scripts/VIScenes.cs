@@ -1,6 +1,6 @@
 // VI Scenes for GTA IV (ScriptHookDotNet) - GTA 6's ambient street scenes (GTA 6 bundle, 2026-11-25; GTA 6 notes:
 // "Police stop a car, officer commands 'Sir, I need you to focus ... Eyes on me.'", "Police do a roadside sobriety test",
-// E:\LivingCity\research\gta6\CATALOGUE_transcripts.md section 3).
+// CATALOGUE_transcripts.md section 3).
 //   - TRAFFIC STOP: now and then, ahead of you on the road, a patrol car lights up behind a car and pulls it over; an
 //     officer walks to the driver's window, talks, walks back, and both drive off. Watch, or drive past.
 // One scene at a time, never while you are wanted or on a mission, only out of your way (40-120 m, ahead of you).

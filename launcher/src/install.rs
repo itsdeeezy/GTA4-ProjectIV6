@@ -126,9 +126,16 @@ pub fn install(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Resu
     } else {
         ensure!(!root.join("d3d9.dll").exists(),"Standard needs a clean graphics setup. Back up and move the existing d3d9.dll first, or choose RTX Remix for gta4-rtx 1.8.0.");
     }
+    let mut flags = flags;
+    if flags.get("profile").is_some_and(|s| s == "snow") {
+        flags = crate::snow::flags(flags.get("renderer").context("Choose graphics first.")?);
+    } else {
+        flags.remove("snow");
+    }
     deploy(root, archive, flags, cb)
 }
 fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()> {
+    let snow = flags.get("snow").is_some_and(|s| s == "1");
     let files = plan(&flags)?;
     let mut f = OpenOptions::new()
         .read(true)
@@ -173,18 +180,27 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
             let mut out = File::create_new(&path)?;
             let mut entry = z.by_name(src)?;
             let mut sha = Sha256::new();
-            loop {
-                let n = entry.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                sha.update(&buf[..n]);
-                out.write_all(&buf[..n])?;
-                done += n as u64;
-                let pct = 30 + (done * 65 / total) as u32;
-                if pct != last {
-                    cb(pct, "Unpacking your selection");
-                    last = pct
+            if snow && crate::snow::needs_config(dst) {
+                let mut data = Vec::new();
+                entry.read_to_end(&mut data)?;
+                done += data.len() as u64;
+                let configured = crate::snow::configure(dst, &data)?;
+                sha.update(&configured);
+                out.write_all(&configured)?;
+            } else {
+                loop {
+                    let n = entry.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    sha.update(&buf[..n]);
+                    out.write_all(&buf[..n])?;
+                    done += n as u64;
+                    let pct = 30 + (done * 65 / total) as u32;
+                    if pct != last {
+                        cb(pct, "Unpacking your selection");
+                        last = pct
+                    }
                 }
             }
             hashes.insert(dst.clone(), format!("{:x}", sha.finalize()));

@@ -5,7 +5,7 @@
 // slant, a point g px ahead drawn at k = 1 / (1 + T g), buildings standing straight up the screen, haze toward the top,
 // the route under the buildings, blips over them, the N badge and off-screen blips riding the rounded frame.
 // The world is GTA IV's own: ground tiles and building prisms baked offline from the game's collision and road graph
-// (F:\GTA4Mods\minimap\tools). The scripts\VIMinimap.cs script feeds it the player, camera, blips and the route target.
+// with the minimap tools. The scripts\VIMinimap.cs script feeds it the player, camera, blips and the route target.
 //
 // Drawing: at Present, after gta4-rtx's injection, as pre-transformed (XYZRHW) fixed-function draws - the same recipe as
 // gta4-rtx's own rasterized phone overlay, so RTX Remix rasterizes it like the HUD (sharp, no denoiser).
@@ -11297,7 +11297,7 @@ static void VrecTick(IDirect3DSwapChain9* sc)
 // BeginScene, where gta4-rtx reads the same list for its own lights, the markers give the car's frame for exactly the frame being
 // drawn, and the tubes are drawn from it. No markers (no car, neon off, no Remix): nothing drawn here, VIDrive keeps its small lights.
 #define REMIX_ALLOW_X86      // (as gta4-rtx builds it: the 32-bit bridge client)
-#include "remix/remix_c.h"      // gta4-rtx's copy of the bridge's Remix API header (F:\GTA4Mods\pr\gta4-rtx\deps\bridge_api)
+#include "remix/remix_c.h"      // gta4-rtx's copy of the bridge's Remix API header
 static std::mutex g_neM; static float g_neS[8 * 6]; static int g_neN = 0; static float g_neRGB[3] = { 1.f, 0.f, 1.f }, g_neRadiance = 60.f, g_neTube = 0.015f;
 static double g_presentMs = 0;      // how long Present kept the game this frame (test runs: winter_frames.csv)
 static volatile DWORD g_neAsk = 0, g_neSeen = 0; static bool g_neHooked = false;

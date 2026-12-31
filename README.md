@@ -2,7 +2,7 @@
 
 [![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ)
 
-**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.5.0/IV6-Launcher-1.0.1.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
+**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.5.0/IV6-Launcher-1.0.2.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
 
 Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.5 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
 
@@ -17,8 +17,20 @@ You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or 
 1. **Download just the launcher EXE above.** It fetches the full mod from GitHub for you. The source archives are for developers.
 2. **Prepare your game.** Close GTA IV. Back up your saves and the entire `scripts` folder, including bank and garage data. Also back up the [virtual settings folder](#mod-settings) if present. Remove or disable older IV6 installations and standalone versions of its modules. Leave save slots 10–12 free if you use Character Switch.
 3. **Open the launcher.** Check the detected game folder or select the one containing `GTAIV.exe`. Choose your features before downloading, or get Project IV6 from Game setup. The launcher joins the three parts and verifies the complete ZIP. To pause and resume, leave the partial download in place and choose the same ZIP name in the same folder when you restart the download. If you already have the original full 1.5 ZIP, select it to skip the download.
-4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Pick **Custom** to choose the map, phone, driving, activities and other features. The launcher uses the feature rules from the 1.5 FOMOD installer.
+4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Choose **Snow Only** to keep the original GTA IV interface and phone with snow, weather and footprints. Pick **Custom** to compare pause menus, radar, phone models and camera views. Use the magnifier to enlarge a screenshot. The launcher uses the feature rules from the 1.5 FOMOD installer.
 5. **Install and play.** Hold **V** on the keyboard or **Back** on a controller to open the in-game menu. Visit **Options → Winter and Christmas** to adjust snow and decorations.
+
+**Snow Only** skips optional cars, phone apps and gameplay modules. It turns off holiday decorations, ice hazards and cold effects. All presets use the same download. Shared IV6 components, the options menu and manual snowball throws (Shift+G) remain available. To switch an existing launcher installation to Snow Only, restore it in **Help & repair**, then choose **Features → Snow Only**.
+
+<details>
+<summary>Compare menus and phones in the launcher</summary>
+
+![Pause menus and interface colours](docs/interface.png)
+![Handset styles](docs/phone.png)
+
+</details>
+
+Need help? Use **Help & repair → [Get help on Discord](https://discord.gg/k7EHzCDRvQ)** or [open a GitHub issue](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues).
 
 | Graphics | What to prepare |
 | --- | --- |

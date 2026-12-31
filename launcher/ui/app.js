@@ -1,6 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const svg = {
+  zoom: "M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M10 6v8M6 10h8",
   discord:
     "M5.2 4.6Q7.3 3.5 9.5 3L10.2 4.5Q12 4.3 13.8 4.5L14.5 3Q16.7 3.5 18.8 4.6C21.4 8.2 22.4 12.4 22 16.9Q19.5 18.9 16.5 19.7L15.2 17.6L17.4 16.5L16.9 16Q12 18.3 7.1 16L6.6 16.5L8.8 17.6L7.5 19.7Q4.5 18.9 2 16.9C1.6 12.4 2.6 8.2 5.2 4.6ZM8.7 9.5a1.9 2.3 0 1 0 .01 0ZM15.3 9.5a1.9 2.3 0 1 0 .01 0Z",
   settings: "M3 5h18v14H3zM7 9h10M7 13h6",
@@ -119,7 +120,11 @@ function receive(v) {
     groups = v.groups;
     launcher = v.launcher;
     defaults();
-    if (v.state.saved) flags = v.state.saved;
+    if (v.state.saved)
+      flags =
+        v.state.saved.snow === "1"
+          ? { ...flags, renderer: v.state.saved.renderer, profile: "snow" }
+          : { ...v.state.saved };
   }
   if (v.state) state = v.state;
   if (v.offline || v.update) {
@@ -297,7 +302,7 @@ function draw() {
     tile("box", "p") +
     '<div class="grow"><h3>Project IV6 1.5</h3><small>' +
     (managed
-      ? "Installed · " +
+      ? (state.saved?.snow === "1" ? "Snow Only · " : "Installed · ") +
         (state.saved?.renderer === "rtx" ? "RTX Remix" : "Standard")
       : external
         ? "Existing installation"
@@ -393,7 +398,7 @@ function draw() {
       "</div>";
   } else if (page === "features") {
     h +=
-      '<div class="grid">' +
+      '<div class="grid presets">' +
       choice(
         "profile",
         "full",
@@ -404,7 +409,13 @@ function draw() {
         "profile",
         "custom",
         "Custom",
-        "Build your own setup, starting with everything on.",
+        "Choose the interface, phone, vehicles and gameplay.",
+      ) +
+      choice(
+        "profile",
+        "snow",
+        "Snow Only",
+        "Snow and winter weather with the GTA IV interface and phone.",
       ) +
       "</div>";
     if (flags.profile === "custom") {
@@ -434,6 +445,9 @@ function draw() {
       if (tab === 1 && flags.modern === "0")
         h +=
           '<div class="notice">Handsets, the workshop and phone services require the IV6 phone.</div>';
+    } else if (flags.profile === "snow") {
+      h +=
+        '<section class="snowcard gap"><img src="http://iv6.localhost/liberty.png" alt="Snow-covered Liberty City"><div><h3>Snow Only</h3><p>Keep the GTA IV map, radar and phone. Add snow to streets, rooftops and trees, with tracks in the snow.</p><small>Holiday decorations, extra vehicles and optional gameplay features start off. IV6 still installs its shared files and winter tools.</small></div></section>';
     } else {
       h +=
         strip(
@@ -456,8 +470,9 @@ function draw() {
           "",
         );
     }
-    h +=
-      '<div class="notice">After setup, open Mod settings to switch winter and individual features on or off. Install extra modules from this page after restoring your previous files.</div>';
+    h += managed
+      ? '<div class="notice">To change presets, restore previous files in Help &amp; repair first. Use Mod settings for individual switches.</div>'
+      : '<div class="notice">After setup, open Mod settings to switch winter and individual features on or off. Install extra modules from this page after restoring your previous files.</div>';
     h +=
       '<div class="sticky between">' +
       button(
@@ -479,6 +494,9 @@ function draw() {
       );
     else {
       const names = [...new Set(tweaks.map((x) => x.group))];
+      if (state.saved?.snow === "1")
+        h +=
+          '<div class="notice">Installed with Snow Only. Adjust snow, tracks and weather below. You can enable other installed features individually.</div>';
       h +=
         '<div class="text">Close GTA IV before editing. Changes are saved immediately and apply on the next launch. Each edit backs up the original settings file.</div><div class="row"><input id="search" type="search" placeholder="Search ' +
         tweaks.length +
@@ -558,8 +576,10 @@ function draw() {
       );
     h +=
       '<div class="card gap"><h3>Before you install</h3><p class="text">Back up saves and your scripts folder. Remove old IV6 modules. Leave save slots 10–12 free for Character Switch. Standard requires Vulkan 1.3 and no other d3d9.dll beside the game.</p><h3>Changing your setup</h3><p class="text">Enable winter, start the game once and close it. Restore your previous files here, then select a new feature set. Modified files stay in an IV6-preserved folder.</p><h3>Something went wrong?</h3><p class="text">Include your game version, renderer and steps to reproduce. Remove personal information from any logs before sharing them.</p>' +
+      '<div class="row wrap">' +
+      button("discord", "Get help on Discord", "small discord", "discord") +
       small("support", "Get help on GitHub", "link") +
-      "</div>";
+      "</div></div>";
   }
   $("view").innerHTML = h + "</div>";
   if ($("switches")) renderSwitches();
@@ -583,6 +603,38 @@ function dependency(o) {
     ? '<small class="hint">Requires ' + esc(match.label) + "</small>"
     : "";
 }
+function visualHint(name) {
+  const current = state.saved || {};
+  if (name === "Winter")
+    return button("zoom:guide:1", "In-game options", "small soft", "zoom");
+  const key = {
+    HUD: "hud",
+    Wanted: "hud",
+    Minimap: "radar",
+    Phone: "handset",
+    "Pause menu": "pause",
+  }[name];
+  if (!key) return "";
+  const live = {
+    radar: "scripts.VIMinimap.ini::Enabled",
+    hud: "scripts.VIHud.ini::Enabled",
+  }[key];
+  const active = tweaks.find((o) => o.id === live);
+  const value = active
+    ? active.on
+      ? "1"
+      : "0"
+    : current.profile === "full"
+      ? { hud: "1", radar: "1", handset: "iFruit", pause: "0" }[key]
+      : current[key];
+  if (!comparisons[key][value]) return "";
+  return button(
+    "zoom:" + key + ":" + value,
+    "Preview · " + esc(comparisons[key][value][1]),
+    "small soft",
+    "zoom",
+  );
+}
 function renderSwitches() {
   const list = tweaks.filter(
     (o) =>
@@ -595,8 +647,9 @@ function renderSwitches() {
   let html = names
     .map(
       (name) =>
-        '<div class="group">' +
+        '<div class="group between">' +
         esc(name) +
+        visualHint(name) +
         '</div><div class="card">' +
         list
           .filter((o) => o.group === name)
@@ -647,9 +700,180 @@ function choice(key, value, title, desc) {
     "</small></button>"
   );
 }
+const comparisons = {
+  hud: {
+    1: ["wanted", "IV6 HUD", "Cash, bank balance, ammo and wanted indicators."],
+    0: ["gtaphone", "GTA IV HUD", "Original weapon icon and wanted behaviour."],
+  },
+  guide: {
+    1: [
+      "options",
+      "In-game options",
+      "Hold V or Back, then press E or RB to adjust features during play.",
+    ],
+  },
+  modern: {
+    1: [
+      "original",
+      "IV6 phone",
+      "24 apps, four handset options and optional phone services.",
+    ],
+    0: [
+      "gtaphone",
+      "GTA IV phone",
+      "Original menus. Skips the IV6 phone, rides and vehicle shops.",
+    ],
+  },
+  radar: {
+    1: ["driving", "IV6 radar", "Rectangular radar with GPS routes."],
+    0: ["gtaphone", "GTA IV radar", "Classic circular radar."],
+  },
+  pause: {
+    0: ["map", "IV6 map", "Pan the 3D city and switch tabs with LB / RB."],
+    1: [
+      "stock",
+      "IV6 + 2D map",
+      "Original map inside IV6. Press X for the 3D view.",
+    ],
+    2: [
+      "vanilla",
+      "GTA IV menu",
+      "Original pause menu and map. Choose your radar below.",
+    ],
+  },
+  palette: {
+    GTA6: [
+      null,
+      "IV6",
+      "Cool daylight blues with deeper night tones.",
+      ["d6dce4", "9eaeca", "8094b2", "485880", "324064", "181e38"],
+    ],
+    Episode: [
+      null,
+      "Episode colours",
+      "GTA IV radar greys with episode-specific accents.",
+      ["5c646a", "464d53", "3c464a", "5c646a", "464d53", "3c464a"],
+    ],
+  },
+  handset: {
+    iFruit: [
+      "original",
+      "Original iFruit",
+      "White case and two pages of apps.",
+    ],
+    Classic: [
+      "classic",
+      "Classic keypad",
+      "LCD and numbered keys. Press A for apps.",
+    ],
+    Touch: [
+      "touch",
+      "Touchscreen",
+      "Black case, app labels and a blue selection ring.",
+    ],
+    Story: [
+      "classic+touch",
+      "Story upgrade",
+      "Start with the keypad. Unlock the touchscreen with the camera upgrade.",
+    ],
+  },
+  held: {
+    1: ["classic", "In hand", "Close-up view on foot."],
+    0: ["kcorner", "Screen corner", "Keep the gameplay camera on foot."],
+  },
+};
+function shot(image, title) {
+  return (
+    '<img alt="' +
+    esc(title) +
+    '" src="http://iv6.localhost/previews/' +
+    image +
+    '.jpg">'
+  );
+}
+function compare(g, key) {
+  const items = comparisons[key];
+  return (
+    '<div class="group">' +
+    esc(g.title) +
+    (key === "held" ? " <small>· Example with the keypad</small>" : "") +
+    '</div><div class="compare ' +
+    key +
+    " count" +
+    g.options.length +
+    '">' +
+    g.options
+      .map(({ value }) => {
+        const [image, title, desc, colours] = items[value];
+        const yes = flags[key] === value;
+        const art = image
+          ? '<span class="still">' +
+            image
+              .split("+")
+              .map((x) => shot(x, title))
+              .join("") +
+            "</span>"
+          : '<span class="swatch">' +
+            colours
+              .map((c) => '<i style="background:#' + c + '"></i>')
+              .join("") +
+            "</span>";
+        return (
+          '<div class="sample"><button class="option" data-action="pick:' +
+          key +
+          ":" +
+          value +
+          '" aria-pressed="' +
+          yes +
+          '">' +
+          art +
+          '<span class="copy"><span class="between"><b>' +
+          esc(title) +
+          '</b><span class="tick">' +
+          icon("check") +
+          "</span></span><small>" +
+          esc(desc) +
+          "</small></span></button>" +
+          (image
+            ? '<button class="zoom" data-action="zoom:' +
+              key +
+              ":" +
+              value +
+              '" aria-label="Enlarge ' +
+              esc(title) +
+              '">' +
+              icon("zoom") +
+              "</button>"
+            : "") +
+          "</div>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+function enlarge(key, value) {
+  const [image, title, desc] = comparisons[key][value];
+  const view = $("lightbox");
+  view.innerHTML =
+    '<div class="between"><h3>' +
+    esc(title) +
+    "</h3>" +
+    button("dismiss", "Close", "small soft") +
+    '</div><div class="expanded">' +
+    image
+      .split("+")
+      .map((x) => shot(x, title))
+      .join("") +
+    "</div><small>" +
+    esc(desc) +
+    "</small>";
+  view.showModal();
+}
 function group(g) {
   const o = g.options[0],
     k = o.key;
+  if (comparisons[k]) return compare(g, k);
   const toggle = (t, key, d) =>
     '<label class="line"><div><b>' +
     esc(t) +
@@ -734,6 +958,8 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (!a || busy) return;
+  if (a === "dismiss") return $("lightbox").close();
+  if (a.startsWith("zoom:")) return enlarge(...a.split(":").slice(1));
   if (a === "customize") {
     flags.profile = "custom";
     go("features");
@@ -747,6 +973,9 @@ document.addEventListener("click", (e) => {
     let [, k, v] = a.split(":");
     flags[k] = v;
     draw();
+    document
+      .querySelector('[data-action="' + a + '"]')
+      ?.focus({ preventScroll: true });
     return;
   }
   if (a.startsWith("tab")) {
@@ -759,7 +988,9 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (a === "reset") {
+    const renderer = flags.renderer;
     defaults();
+    flags.renderer = renderer;
     flags.profile = "custom";
     tab = 0;
     go("features");
@@ -770,9 +1001,15 @@ document.addEventListener("click", (e) => {
       dialog(
         "Download Project IV6?",
         "We’ll get the full 5.75 GB package from GitHub, verify it and return you to your selected features. Only your chosen files will be installed. You can also select an existing ZIP in Game setup.",
-        "package",
-        "Download IV6",
+        "quickzip",
+        "Save beside launcher",
       );
+      $("modal")
+        .querySelector(".row")
+        .insertAdjacentHTML(
+          "afterbegin",
+          button("package", "Save as…", "soft"),
+        );
       return;
     }
     if (state.status !== "empty" || !state.valid || !state.archiveOk) {
@@ -798,7 +1035,11 @@ document.addEventListener("click", (e) => {
       "<b>" +
         (flags.renderer === "rtx" ? "RTX Remix" : "Standard") +
         " · " +
-        (flags.profile === "full" ? "Recommended" : "Custom") +
+        (flags.profile === "full"
+          ? "Recommended"
+          : flags.profile === "snow"
+            ? "Snow Only"
+            : "Custom") +
         "</b><br>" +
         esc(state.config.root) +
         (flags.profile === "custom"
@@ -808,7 +1049,14 @@ document.addEventListener("click", (e) => {
               : "Original GTA IV (no phone services)") +
             (off.length ? "<br>Disabled · " + esc(off.join(", ")) : "")
           : "") +
-        "<br><br>Close the game and back up your saves and scripts first. Existing matching files will be moved to a local backup. Leave slots 10–12 free for Character Switch.",
+        (flags.profile === "snow"
+          ? "<br><br>Snow with the GTA IV interface and phone. Holiday decorations and optional gameplay features start off."
+          : "") +
+        "<br><br>Close the game and back up your saves and scripts first. Existing matching files will be moved to a local backup." +
+        (flags.profile === "full" ||
+        (flags.profile === "custom" && flags.CharacterSwitch === "1")
+          ? " Leave slots 10–12 free for Character Switch."
+          : ""),
       "install",
       "Install IV6",
     );
@@ -845,7 +1093,8 @@ document.addEventListener("click", (e) => {
     );
     return;
   }
-  if (a === "package" && $("modal").open) $("modal").close();
+  if ((a === "package" || a === "quickzip") && $("modal").open)
+    $("modal").close();
   if (a === "repair") {
     $("modal").close();
     go("setup");

@@ -406,8 +406,10 @@ public class VIModShop : Script
         if(!testSpawn || car==null || !car.Exists() || GarageId(car)>0 ||
            (!start && H(car)!=hubCar))return "spawn";
         if(pushUntil!=0 || (start && (qaDriver!=0 || hubMode!=null)))return "busy";
-        if(!File.Exists(@"F:\GTA4Mods\GAME_LOCK.txt") ||
-           !File.ReadAllText(@"F:\GTA4Mods\GAME_LOCK.txt").StartsWith("freebuff ",StringComparison.Ordinal))
+        // Set IV6_QA_LOCK to the guard's lock file only for scripted vehicle tests.
+        string guard = System.Environment.GetEnvironmentVariable("IV6_QA_LOCK");
+        if(String.IsNullOrEmpty(guard) || !Path.IsPathRooted(guard) || !File.Exists(guard) ||
+           !File.ReadAllText(guard).StartsWith("freebuff ",StringComparison.Ordinal))
             return "launcher";
         Vector3 p=car.Position;
         if(!TurnZone(p,start?2.5f:12f))return "runway";

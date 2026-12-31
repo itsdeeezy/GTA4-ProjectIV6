@@ -47,7 +47,7 @@ fn key_id(row: &Row) -> String {
 
 // Return the one editable byte. Reject duplicate keys, custom numbers and UTF-16.
 // The rest of the file, including comments in legacy code pages, is never decoded.
-fn position(data: &[u8], section: &str, key: &str) -> Option<usize> {
+pub(crate) fn position(data: &[u8], section: &str, key: &str) -> Option<usize> {
     if data.contains(&0) {
         return None;
     }
