@@ -1,0 +1,13 @@
+/launcher/target/
+**/out/
+*.dll
+*.exe
+*.asi
+*.pdb
+*.zip
+*.log
+*.dat
+*.img
+*.rpf
+.vs/
+.idea/

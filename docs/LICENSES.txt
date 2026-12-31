@@ -1,0 +1,280 @@
+VI HUD for GTA IV - licences
+=============================
+
+VI HUD for GTA IV (the scripts, VIMinimap.asi, the HUD art) is licensed under CC BY-NC-SA 4.0
+(Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International):
+  https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+You may share and adapt it with credit, not for commercial purposes, and adaptations must use the same licence.
+It adapts Geckomacabre's GTA VI-Inspired HUD and its FiveM port
+(https://github.com/Geckomacabre/GTA-VI-UI-and-HUD-for-FiveM, CC BY-NC-SA 4.0): the design, its numbers and its
+behaviour were ported to GTA IV and rewritten for it (C# for ScriptHookDotNet, C++ for the minimap).
+
+GTA IV's own content used by the HUD (the map data the minimap is drawn from, blips, weapon pictures, radio logos)
+belongs to Rockstar Games and is not covered by this licence.
+
+Inter (the HUD's text, baked into VIMinimap\ui.png) - Copyright the Inter Project Authors (Rasmus Andersson),
+SIL Open Font License 1.1: https://openfontlicense.org
+
+MinHook (inside VIMinimap.asi and 0_IV6CrashLog.asi):
+-------------------------------
+MinHook - The Minimalistic API Hooking Library for x64/x86
+Copyright (C) 2009-2017 Tsuda Kageyu.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Portions of this software are Copyright (c) 2008-2009, Vyacheslav Patkov.
+================================================================================
+Hacker Disassembler Engine 32 C
+Copyright (c) 2008-2009, Vyacheslav Patkov.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-------------------------------------------------------------------------------
+Hacker Disassembler Engine 64 C
+Copyright (c) 2008-2009, Vyacheslav Patkov.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+VI Mod Shop wing proportions adapted from the CC0 coupe by Alexander123
+https://opengameart.org/content/3d-car-low-poly-free
+
+Barlow Condensed (the pause menu and map titles, baked into VIMinimap\font2.png) - Copyright 2017 The Barlow Project
+Authors (https://github.com/jpt/barlow), SIL Open Font License 1.1: https://openfontlicense.org
+Inter Regular (the pause menu small text, also in VIMinimap\font2.png): Inter, as above (SIL Open Font License 1.1).
+
+GTA VI-Inspired HUD (Geckomacabre): see LICENSE_GTA-VI-Inspired-HUD.txt
+
+
+Project IV6   /   Wheel credits
+
+The following wheel models are licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+Retrieved via Objaverse (https://huggingface.co/datasets/allenai/objaverse).
+Changes for Project IV6 include extracting the rim, remeshing, adapting depth, drilling clearance,
+reworking centres, lips and fittings, redoing normals and replacing materials. No endorsement implied.
+
+01   Monoblock 5
+Work Meister S1 3P Wheel by alexanderlyreo (https://sketchfab.com/alexanderlyreo)
+https://sketchfab.com/3d-models/work-meister-s1-3p-wheel-7205c04f3cb24a7dbdaf6a304fb31f21
+
+02   Split Five
+Vossen HC-1 by jonver87 (https://sketchfab.com/jonver87)
+https://sketchfab.com/3d-models/vossen-hc-1-a09cf8de7a8940fa9733c46198a46fd1
+
+03   Filigree
+( FREE ) Wheel pack Lamborghini SDC by SDC PERFORMANCE™️ (https://sketchfab.com/3Duae)
+https://sketchfab.com/3d-models/free-wheel-pack-lamborghini-sdc-5c7b0eaa7e7d4aa4bfac8849fd0617a2
+
+04   Gravel
+Fifteen52 Inspired rally rim by JPepe (https://sketchfab.com/jpepe)
+https://sketchfab.com/3d-models/fifteen52-inspired-rally-rim-a0c9aae9fb5d4a2fbf8c2152ff64b47f
+
+05   Deep Dish Five
+Nxt Perfect Rim Pack by NotPerfect (https://sketchfab.com/NotPerfect)
+https://sketchfab.com/3d-models/nxt-perfect-rim-pack-1f07b20bb5bc4b60a223df2d2d90bbe1
+
+06   Touring 12
+Enkei Nt03+m Wheels by flathat3d (https://sketchfab.com/flathat3d)
+https://sketchfab.com/3d-models/enkei-nt03m-wheels-6d31c56557b945a5abd4015884461dc4
+
+07   Retro Eight
+WATANABE rim by Uzair Anis (https://sketchfab.com/UzairAnis)
+https://sketchfab.com/3d-models/watanabe-rim-6c83174ec049413bbc214cb5e64e674e
+
+08   Club LM
+BBS LM by Lexyc16 (https://sketchfab.com/Lexyc16)
+https://sketchfab.com/3d-models/bbs-lm-93fbcf56ebab4be99f00b8b1246b6010
+
+09   Arco
+Morello Cerchi - Rims - Frisone GT I by Scuderia Morello (https://sketchfab.com/scudmorello)
+https://sketchfab.com/3d-models/morello-cerchi-rims-frisone-gt-i-fd6afd4c9fd74d73a7acdd7ffcdbca35
+
+10   Hexagon
+( FREE ) Wheel pack Lamborghini SDC by SDC PERFORMANCE™️ (https://sketchfab.com/3Duae)
+https://sketchfab.com/3d-models/free-wheel-pack-lamborghini-sdc-5c7b0eaa7e7d4aa4bfac8849fd0617a2
+
+11   Triad
+Nxt Perfect Rim Pack by NotPerfect (https://sketchfab.com/NotPerfect)
+https://sketchfab.com/3d-models/nxt-perfect-rim-pack-1f07b20bb5bc4b60a223df2d2d90bbe1
+
+12   Web
+BMW 666M Wheels by Kripdkaap (https://sketchfab.com/Kripdkaap)
+https://sketchfab.com/3d-models/bmw-666m-wheels-f8cc659abf2147f8b39b16fdf1782b26
+
+13   Vector Ten
+VOSSEN VFS1 by jonver87 (https://sketchfab.com/jonver87)
+https://sketchfab.com/3d-models/vossen-vfs1-b5ecbbe9ce254c20941d9db6dc3be57b
+
+14   Apex V5
+3D Vossen LC104T by jonver87 (https://sketchfab.com/jonver87)
+https://sketchfab.com/3d-models/3d-vossen-lc104t-aa0f85f015d741a5958dc70fea79d863
+
+15   Spider
+( FREE ) Wheel pack Lamborghini SDC by SDC PERFORMANCE™️ (https://sketchfab.com/3Duae)
+https://sketchfab.com/3d-models/free-wheel-pack-lamborghini-sdc-5c7b0eaa7e7d4aa4bfac8849fd0617a2
+
+16   Track LM
+BBS LM by Socksthecat (https://sketchfab.com/Socksthecat)
+https://sketchfab.com/3d-models/bbs-lm-d34bdc17f28847b2969ca7ca53e9020b
+
+17   Cross RS
+Work VS-XX car rim by LynxCG (https://sketchfab.com/doggydog12)
+https://sketchfab.com/3d-models/work-vs-xx-car-rim-cd28ccf9dc7f4241806ec33525e3cf7e
+
+18   Trail Eight
+Simple High Poly Rim by Blender3D (https://sketchfab.com/Blender3D)
+https://sketchfab.com/3d-models/simple-high-poly-rim-e4ccfddc3422468b9638cbc06a329b70
+
+19   Flat Five
+Rotiform PNT by jonver87 (https://sketchfab.com/jonver87)
+https://sketchfab.com/3d-models/rotiform-pnt-cee8b459137249e5bcfa8289d5c2759c
+
+20   Sprint Y
+Rim by Steven Samuel (https://sketchfab.com/spsvision)
+https://sketchfab.com/3d-models/rim-1b66fef61b174b0da79495f0736c9487
+
+21   GT Pairs
+Rim by 3DDomino (https://sketchfab.com/3DDomino)
+https://sketchfab.com/3d-models/rim-1e910698e1974d81869d3fb873360af3
+
+22   Flow Six
+86 Custom rim 1 by the_86_guy (https://sketchfab.com/the_86_guy)
+https://sketchfab.com/3d-models/86-custom-rim-1-6f5b30e7d2cd493c90ce23bf96079233
+
+23   Flare
+Lykan Hypersport Alloy RIM by Ankit Haria (https://sketchfab.com/ankitharia)
+https://sketchfab.com/3d-models/lykan-hypersport-alloy-rim-5aa10b08dd6d4caaa6ba8d1e33bab755
+
+24   Flux
+( FREE ) LAMBORGINI RIM #2 by nixo (https://sketchfab.com/nixo_design)
+https://sketchfab.com/3d-models/free-lamborgini-rim-2-56b58069472b4a1e8456a27ae933c698
+
+25   Cup Five
+High poly Rims by mak3r (https://sketchfab.com/mak3r)
+https://sketchfab.com/3d-models/high-poly-rims-3b3e8fc96c5849b58ad4a140a1d54e9c
+
+26   Atlas
+Car Rim by lucasaielo (https://sketchfab.com/lucasaielo)
+https://sketchfab.com/3d-models/car-rim-53201f17849f418eb11d45a2ec384002
+
+27   Block Five
+Sports Car Rim by Exact Metrology (https://sketchfab.com/ExactMetrology)
+https://sketchfab.com/3d-models/sports-car-rim-f46450deb17541c198d1b22bc9f03fee
+
+28   Rally Five
+CAMARO RIM by SKIDZ (https://sketchfab.com/skidz)
+https://sketchfab.com/3d-models/camaro-rim-d0acedcb1c7b4f7784d34ede7c3f4b34
+
+29   RS Split
+Wheel Rim by nayavu (https://sketchfab.com/nayavu)
+https://sketchfab.com/3d-models/wheel-rim-5bb86bd14f8240369b7d65b17043268c
+
+30   Patrol
+Steel Rim by kueyz5 (https://sketchfab.com/kueyz5)
+https://sketchfab.com/3d-models/steel-rim-f1960075c38544d7804a34038f65cdbf
+
+31   Summit
+4wd Rim test 50k 8192tex by BeardPI (https://sketchfab.com/BeardPI)
+https://sketchfab.com/3d-models/4wd-rim-test-50k-8192tex-6c2792bc262e4f9fa43206d84471c160
+
+32   Vanes
+Alloy Wheel Rims (Free) by Imagigoo (https://sketchfab.com/Imagigoo)
+https://sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059
+
+33   Nova
+Alloy Wheel Rims (Free) by Imagigoo (https://sketchfab.com/Imagigoo)
+https://sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059
+
+34   Metro
+Alloy Wheel Rims (Free) by Imagigoo (https://sketchfab.com/Imagigoo)
+https://sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059
+
+35   Rosette
+Alloy Wheel Rims (Free) by Imagigoo (https://sketchfab.com/Imagigoo)
+https://sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059
+
+36   Pair Six
+Alloy Wheel Rims (Free) by Imagigoo (https://sketchfab.com/Imagigoo)
+https://sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059
+
+37   Mono Y
+( FREE ) Wheel pack Lamborghini SDC by SDC PERFORMANCE™️ (https://sketchfab.com/3Duae)
+https://sketchfab.com/3d-models/free-wheel-pack-lamborghini-sdc-5c7b0eaa7e7d4aa4bfac8849fd0617a2
+
+38   Blade
+( FREE ) Wheel pack Lamborghini SDC by SDC PERFORMANCE™️ (https://sketchfab.com/3Duae)
+https://sketchfab.com/3d-models/free-wheel-pack-lamborghini-sdc-5c7b0eaa7e7d4aa4bfac8849fd0617a2
+
+39   Orbit
+Nxt Perfect Rim Pack by NotPerfect (https://sketchfab.com/NotPerfect)
+https://sketchfab.com/3d-models/nxt-perfect-rim-pack-1f07b20bb5bc4b60a223df2d2d90bbe1
+
+40   Prime
+Nxt Perfect Rim Pack by NotPerfect (https://sketchfab.com/NotPerfect)
+https://sketchfab.com/3d-models/nxt-perfect-rim-pack-1f07b20bb5bc4b60a223df2d2d90bbe1
+
+See ImportGarage/VehicleCredits.md for vehicle terms and scripts/IV6Audio/Recorded for audio credits and licenses.

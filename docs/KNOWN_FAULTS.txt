@@ -1,0 +1,47 @@
+PROJECT IV6 1.5 - KNOWN ISSUES
+
+SWITCHING WINTER OFF AND ON
+- Turn winter off in the menu to remove deep snow immediately. Restart the game to clear street snow, bare trees, the ice rink and holiday ads. To restore them, turn winter on and restart.
+- If you switch winter off while playing, the 15 trees around the skating rink's plaza stay away until you
+  restart the game.
+- Updating or removing Project IV6 while winter is off can leave winter files behind. Switch winter
+  on, start the game once and close it before you update or uninstall.
+- Even with winter off, FusionFix can show light snow from December 30 to January 2. Check "Timed events" in the game menu.
+
+BOTH VERSIONS
+- Winter can lower your frame rate. With Standard graphics, I measured about 163 fps with winter on and 178 fps with it off. Results vary by PC.
+- When you drive fast, some snow close to the car can still arrive a moment late.
+- Small gaps in the snow can show at a few curbs and behind a few trash cans.
+- Snow on the pillar bases under the elevated railway can end in sharp points when you stand close to it.
+- In a few entrance halls small bits of snow show at the foot of the wall.
+- Pale triangles can appear in the snow on some bridges.
+- With the standard graphics, at night, the colored light on the plaza with the big tree at the skating rink
+  stops at a hard line beside the tree.
+- On steep rock beside some roads snow can stick out like plates, and boulders can have holes in their snow.
+- At night the snow on the hedges around the skating rink looks brownish when you stand right next to them,
+  and around 6 p.m. they shine too brightly.
+- There is no snow on wheel rims.
+- If the game closes in the first few seconds, copy IV6_Logs\IV6_Report.txt before restarting. If the folder is missing, check %LOCALAPPDATA%\IV6_Logs. This has also happened on my PC without Project IV6.
+
+RTX VERSION
+Install gta4-rtx 1.8.0 first with its own installer. Keep its FusionFix.
+https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0
+Back up d3d9.dll and the .trex folder. Then choose RTX Remix in IV6. It replaces d3d9.dll and files in .trex.
+I tested IV6 1.5 on gta4-rtx 1.8.0: driving, the ice rink, the phone and the pause map, day and night. My base mod was an older one, so a few trees can look different with the newest one.
+
+On earlier RTX builds, I saw these issues.
+- In tunnels and under some bridges a thin line shows where the snow ends.
+- At night a faint straight line can show across the snow on a road.
+- Snow can appear to float just above dented car panels.
+- The game closed once while loading a saved game, with a graphics driver error. In 13 more loads it did not
+  come back, and I have not found the cause. Save before you load another game.
+- Once, thin black lines appeared on a snowy road after I loaded a save. I haven't seen them again or found the cause.
+RTX MEMORY AND CRASH REPORTS
+- RTX Remix uses more memory the longer you play. I recommend 32 GB of RAM. With 16 GB, let Windows manage the page file and keep 40 GB free on that drive. Restart the game after about an hour.
+- I haven't tested RTX on cards with 6 to 8 GB of video memory.
+- After a crash RTX Remix may ask to send a report to its makers. It only sends one if you agree.
+
+STILL OPEN FROM YOUR REPORTS
+- If either episode crashes while loading or the game closes at "SEARCHING FOR SCRIPTS", copy IV6_Report.txt before restarting. See README.txt for where to find it. Review it before sharing it in the Bugs tab.
+- The bowling alley marker may not work as expected during First Date.
+- Wheels can come off or wobble after you install them.

@@ -1,0 +1,184 @@
+PROJECT IV6 1.5 - EVERY WINTER SWITCH
+
+In the game: hold V (pad: hold Back), OPTIONS, page "Winter and Christmas". "Everything off" stops the whole winter.
+Snow on the streets, bare trees, the rink and the adverts go at the next start. Only GeneralHeap stays: write 100 for the size GTA IV has.
+By hand: VIWinter\VIWinter.ini, one line for each switch, for example Snowfall=0. Close the game first.
+Now = how it comes. Off = what to write to switch it off; "value" means there is nothing to switch off, only a number to change.
+Version = standard, RTX or both. "next start" means: restart the game after the change.
+
+For RTX, install gta4-rtx 1.8.0 first with its own installer. Keep its FusionFix.
+https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0
+Back up d3d9.dll and the .trex folder. Then choose RTX Remix in IV6. It replaces d3d9.dll and files in .trex.
+
+What                                                               Name in the file   Now     Off       Version   Where Takes effect
+------------------------------------------------------------------------------------------------------------------------------------
+Whole winter (streets, trees, rink, adverts: at the next start)    Enabled            1       0         both      menu  at once
+Snow on steps, roof edges, sills, rails                            BuildingSnow       1       0         both      menu  next start
+Snow laid exactly on small edges (0 = a coarser way)               PreciseSnow        1       0         both      menu  next start
+Snow ends softly under canopies and in halls (0 = hard edges)      SoftSnowBorders    1       0         both      file  next start
+Road snow ends softly at bridges and tunnels (0 = hard edges)      SoftRoadBorders    1       0         both      file  next start
+Snow on streets under open bridges and railways (0 = bare)         OpenDecks          1       0         both      file  next start
+Dark asphalt in tunnels and under bridges (1 = on)                 CoveredRoads       0       0         RTX       file  next start
+An update clears old winter files while winter is off              WinterUpdate       1       0         both      file  next start
+Ruts of the traffic run on where streets meet (0 = as before)      ContinuousRoadRuts 1       0         both      file  next start
+Ruts of the traffic have softer, swinging edges (0 = straight)     SoftRutEdges       0       0         both      file  next start
+Dark thin edge of the snow on roads under bridges                  RxRoadRim          0       0         RTX       file  next start
+Lanes of a road without joins by night                             RxNightJoins       1       0         RTX       file  next start
+Tracks from before a load are taken away                           RxStripsReset      1       0         RTX       file  next start
+Snow beside the big tree runs on evenly                            PlazaDriftBlend    1       0         both      file  next start
+Snow against posts and walls keeps its height                      postedges          1       0         both      file  next start
+Snow closes over paving at kerbs and bins                          pavinggaps         1       0         both      file  next start
+Thinner snow remnants under roofs                                  hallcuts           0       0         both      file  next start
+Finished snow is not lost when the camera leaves                   SnowParcel         1       0         both      file  next start
+Car snow follows the dents of the game                             RtxSnowDents       1       0         RTX       file  next start
+Car snow sits on the dented metal                                  DentSeat           1       0         both      file  next start
+No car snow where a panel is open or gone                          SnowParts          1       0         both      file  next start
+Posters follow the switches while the game runs                    StreamAds          1       0         both      file  next start
+Christmas decoration and lights (adverts: at the next start)       Christmas          1       0         both      menu  at once
+Snow on movable street objects, decoration that breaks             PropPhysics        1       0         both      menu  at once
+Falling snow                                                       Snowfall           1       0         both      menu  at once
+Blizzards                                                          Blizzard           1       0         both      menu  at once
+Snow fog                                                           SnowFog            1       0         both      menu  at once
+Wind                                                               Wind               0.53    0         both      menu  at once
+Amount of particles                                                Quality            1       low 0.35  both      menu  at once
+Depth of the loose snow                                            DepthCm            13      0         both      menu  at once
+Less blue-green in the daylight                                    DayTint            0.4     0         standard  menu  at once
+Wet patches in the snow                                            WinterWetness      0.8     0         both      menu  next start
+Density of the snow                                                Density            110     value     both      menu  at once
+Snow surface on the ground                                         Displacement       1       0         both      menu  at once
+Cloudy weather                                                     Overcast           0.35    0         both      menu  at once
+Tyres: auto, winter, race, drift or off (= off-road)               SnowTyre           auto    value     both      menu  at once
+Slippery driving (never in missions)                               SnowHandling       1       0         both      menu  at once
+Nearby cars that drive on snow like yours (how many, 0 to 6)       SnowTraffic        4       0         both      menu  at once
+Snow thrown up by wheels                                           TyreSpray          1       0         both      menu  at once
+Snow on cars                                                       CarSnow            1       0         both      menu  at once
+Salt and dirt on cars                                              CarGrime           1       0         both      menu  at once
+Snow falling out of trees                                          TreeShed           1       0         both      menu  at once
+Drifts at posts and hydrants                                       PostDrifts         1       0         both      menu  next start
+Dry grass in the snow                                              DryGrass           1       0         both      menu  at once
+Smooth tree edges (needs CleanTrees)                               SmoothTrees        1       0         standard  menu  at once
+Shadows of houses on our snow (RTX traces its own)                 SunShadow          1       0         standard  menu  at once
+Dimmed sky in glass (1 = as in the game)                           SkyInGlass         0.35    1         standard  menu  at once
+Light from the snow on walls                                       SnowBounce         1       0         standard  menu  at once
+Bright white winter day (0 = the darker day of the game)           WhiteDay           1       0         standard  menu  at once
+Light from the snow, RTX                                           RtxBounce          1       0         RTX       menu  at once
+Keeps the game fix's own small winter away                         OnlyOurSnow        1       0         both      menu  at once
+Wind in the trees                                                  TreeWind           1       0         both      menu  at once
+Ice on car windows                                                 WindowFrost        1       0         both      menu  at once
+Winter clothes on people                                           WinterWardrobe     1       0         both      menu  at once
+Cold gestures                                                      ColdIdles          1       0         both      menu  at once
+Visible breath                                                     ColdBreath         1       0         both      menu  at once
+Footprints of people                                               PedFootprints      1       0         both      menu  at once
+Ice skaters                                                        Skaters            1       0         both      menu  at once
+Frost on house windows                                             BuildingFrost      1       0         both      menu  next start
+Detailed santas and snowmen (off = simple ones)                    Figures            1       0         both      menu  next start
+Santas, sleighs, snowmen                                           SantaFigures       1       0         both      menu  at once
+More memory for the map (0 = as in the game)                       MapMemory          6000    0         both      menu  next start
+Memory for the game's own work, in MB (stays when winter is off)   GeneralHeap        160     100       both      file  next start
+View distance (1 = like GTA IV, 2 = further, costs fps)*           DetailDistance     1       0         both      menu  at once
+Snow is loaded during the loading screen                           WarmStart          1       0         both      menu  next start
+Ice and snow on cars are made in the background                    SideWork           1       0         both      menu  next start
+RTX fog grid (0 = as set in Remix)                                 RtxFogGrid         8       0         RTX       menu  next start
+Limit of the view distance for cars (0 = no limit)                 RtxCarView         0       value     RTX       menu  at once
+Limit of the view distance for people (0 = no limit)               RtxPeopleView      0       value     RTX       menu  at once
+Your graphics card: 0 = more than 12 GB, 12 or 8. Set it yourself  RtxCard            0       value     RTX       menu  at once
+Share of pixels with their own rays (0 = as set in Remix)          RtxRays            0.6     0         RTX       menu  at once
+Opacity maps, up to 1.5 GB of graphics memory (1 = as in Remix)    RtxLeafMaps        0       0         RTX       menu  at once
+Cheaper bounced light (0 = as set in Remix)                        RtxCache           0       0         RTX       menu  at once
+Snow on clothes                                                    PeopleSnow         1       0         both      menu  at once
+Snow on legs (needs PeopleSnow)                                    LegSnow            1       0         both      menu  at once
+Snow kicked up by feet                                             StepKick           1       0         both      menu  at once
+Winter sounds (off in this version)                                WinterSounds       0       0         both      menu  at once
+Volume of the winter sounds                                        WinterSoundVolume  50      0         both      menu  at once
+Slower in deep snow                                                DeepSnowWalk       1       0         both      menu  at once
+Lifted knees in deep snow                                          HighKnees          1       0         both      menu  at once
+Body prints                                                        BodyPress          1       0         both      menu  at once
+Blood on the snow                                                  SnowBlood          1       0         both      menu  at once
+Tracks are remembered while you are away (oldest go first)         TrackMemory        1       0         both      menu  next start
+Tracks further away are drawn too                                  WinterTrackMap     1       0         standard  menu  next start
+Tracks stand behind the wheels at once                             TrailsAtOnce       1       0         both      menu  next start
+Frozen ponds and fountains                                         FrozenWater        1       0         both      menu  next start
+Ice that breaks                                                    IceBreaks          1       0         both      menu  next start
+Ice at sea and river (needs FrozenWater)                           ShoreIce           1       0         both      menu  next start
+Deeper snow in parks                                               WinterDeepParks    1       0         both      menu  next start
+Some side streets are not ploughed                                 UnploughedStreets  1       0         both      menu  next start
+No snow banks where cars drive                                     ClearJunctions     1       0         both      menu  next start
+Snow is made by several threads                                    SnowHelpers        1       0         both      menu  next start
+Snow is made ready ahead of the camera                             SnowAhead          1       0         both      menu  next start
+A fresh track behind a wheel keeps one look                        OwnTrack           1       0         RTX       menu  next start
+Track helper gives way to the picture                              TracksGiveWay      1       0         both      menu  next start
+Snow brushed off clothes                                           CoatClear          1       0         both      menu  at once
+Niko feels the cold                                                NikoCold           1       0         both      menu  at once
+Winter habits of people                                            PeopleHabits       1       0         both      menu  at once
+People seek shelter                                                Shelter            1       0         both      menu  at once
+Leaning into the wind                                              BlizzardWalk       1       0         both      menu  at once
+Slipping on ice                                                    IcySteps           1       0         both      menu  at once
+Cold does damage, needs NikoCold (off in this version)             ColdHurts          0       0         both      menu  at once
+People who shovel snow                                             Shovellers         1       0         both      menu  next start
+Snow ploughs                                                       SnowPloughs        1       0         both      menu  next start
+People throw snowballs (you always can)                            SnowballFights     1       0         both      menu  at once
+Snow blown off roofs                                               RoofCurtains       1       0         both      menu  at once
+Slush water in the streets (needs RoadSurface)                     SlushLakes         1       0         both      menu  next start
+Slush, broken crust and tyre relief on roads                       RoadSurface        1       0         both      menu  next start
+Black ice at night (needs RoadSurface)                             BlackIce           1       0         both      menu  next start
+Bare ground at steaming manholes                                   WarmSpots          1       0         both      menu  next start
+Glitter in the snow                                                SnowGlitter        1       0         both      menu  next start
+Lit lamps of cars that shine on the snow                           CarLights          1       0         both      menu  at once
+Snow on a car follows its dents (RTX: after hard hits)             SnowDents          1       0         both      menu  next start
+The game's own black skid marks on the snow (off in this version)  GameSkidMarks      0       0         both      menu  next start
+Snow banks at parked cars (off in this version)                    CarBanks           0       0         both      menu  next start
+Greatest depth                                                     MaxDepthCm         26      value     both      menu  at once
+Snow piles up over time                                            Accumulation       1       0         both      menu  at once
+Snow on roofs and props                                            RoofSnow           1       0         both      menu  at once
+Icicles                                                            Icicles            1       0         both      menu  next start
+Clean leaf edges                                                   CleanTrees         1       0         both      menu  at once
+Relief of the snow material                                        SnowDepth          1       0         RTX       menu  next start
+Brightness of the snow                                             GroundBrightness   0.925   value     both      menu  at once
+Lamp light on the snow                                             LampLight          0.34    0         standard  menu  at once
+Snow relief at night                                               RtxNightRelief     1       0         RTX       menu  at once
+Grey of the wheel tracks                                           RtxTracks          1       0         RTX       menu  next start
+Shape and grain of untouched snow                                  RtxRelief          1       0         RTX       menu  next start
+Winter day light                                                   Daylight           1       0         standard  menu  at once
+Snow blown over the ground                                         BlowingSnow        1       0         both      menu  at once
+Streaks behind flakes                                              FlakeTrails        0.015   0         both      menu  at once
+Warm city glow at night                                            NightWarmth        1       0         RTX       menu  at once
+Fog                                                                RtxFog             1       0         RTX       menu  at once
+Mist at night                                                      RtxNightMist       0.3     0         RTX       file  next start
+Haze by day (share that stays)                                     RtxDayMist         0.35    0         RTX       file  next start
+Night air not coloured brown by street lamps                       RtxMistWhite       1       0         RTX       menu  next start
+Winter sun                                                         RtxSun             1       0         RTX       menu  at once
+Winter sky                                                         RtxSky             1       0         RTX       menu  at once
+Haze                                                               RtxAir             1       0         RTX       menu  at once
+Glitter in the snow                                                RtxSparkles        1       0         RTX       menu  at once
+Day exposure (0 = neutral)                                         RtxDayLight        1       0         RTX       menu  at once
+Darker nights                                                      RtxNightShade      1.3     0         RTX       menu  at once
+Bright flakes by day (0.7 can only be set in the file)             RtxDayFlakes       0.7     0         RTX       menu  at once
+Bright flakes by night                                             RtxNightFlakes     0.3     0         RTX       menu  at once
+Glow of the snow                                                   RtxSnowGlow        0.48    0         RTX       menu  at once
+Light in snow powder                                               RtxPowderLight     1       0         RTX       menu  at once
+Big tree on the plaza                                              PlazaTree          1       0         both      menu  at once
+Its lights                                                         TreeLights         1       0         both      menu  at once
+Lamps of the big tree by day                                       RtxTreeDayLights   0.55    0         RTX       file  next start
+Its shadows (needs SunShadow)                                      TreeShadows        1       0         standard  menu  at once
+Christmas posters and ads in the streets and on cars               VehicleAds         1       0         both      menu  next start
+Moving wipers                                                      Wipers             1       0         both      menu  at once
+Light in ice                                                       RtxIceLight        1       0         RTX       menu  at once
+Number of flakes                                                   FlakeCount         1       0         both      menu  at once
+Range of the snow surface                                          SnowRange          1       value     both      menu  at once
+Simpler far decoration lights                                      SimplifyDecor      1       0         RTX       menu  at once
+How many decorations light up their surroundings at night          DecorLights        12      0         RTX       menu  at once
+Decorations: fine detail up to, in metres                          DecorNear          12      value     RTX       menu  at once
+Decorations: medium detail up to, in metres                        DecorMid           40      value     RTX       menu  at once
+Decorations: shown up to, in metres                                DecorFar           150     value     RTX       menu  at once
+Decorations: shown by day up to, in metres                         DecorDay           72      value     RTX       menu  at once
+
+* RTX: cars and people always use at least 2, the city stays as in the game.
+
+Finer people, hair and rooms behind windows are not in 1.5. Leave their lines in the file as they are.
+
+The bank page on the phone, day and night (scripts\iFruitOS.ini): FogNightWhite=195 is how bright its white is, 80 to 230 (0 = not measured).
+FogNightGain=158 is the brightness the phone starts from on winter nights. The game reads both again while you play.
+
+The pause menu (VIMinimap\VIMinimap.ini, under [Pause]; 1 = on, 0 = off, at the next start): MenuMouse = the mouse on every page,
+StablePages and PageGlyphGuard = pages without black bars or flicker, MenuHints = texts for the extra settings, MenuHeadings = their headings,
+MenuLayout = their columns, ControlsReturn = Back on the controls pages goes one step.

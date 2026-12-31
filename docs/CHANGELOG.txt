@@ -1,0 +1,378 @@
+1.5
+WINTER
+- Snow all over Liberty City: streets, parks, roofs, stairs, sills, trees and parked cars. It is packed where cars drive and deep where nobody walks. Streets under the elevated railway and under bridges have snow too. Tunnels stay bare.
+- Your tracks stay. Footprints, tire tracks and body prints press into the snow.
+- Snow gathers on cars and on people, blows off when you drive and falls out of trees.
+- Snowplows, people shoveling, snowball fights, frozen ponds, icicles, blizzards and slippery roads.
+- Christmas: lights and decorations, a big tree and an ice rink with skaters at Columbus Center, holiday ads.
+- Winter has its own page of switches (hold V or Back > OPTIONS > Winter and Christmas). "Everything off" and a restart give you the normal city back.
+- Includes winter for GTA IV, The Lost and Damned and The Ballad of Gay Tony.
+
+ONE DOWNLOAD
+- The standard version brings everything it needs: IV6 Fix (a changed FusionFix), the ASI loader, ScriptHook and ScriptHookDotNet.
+- Standard graphics now run in a separate 64-bit process.
+- For RTX Remix, install gta4-rtx 1.8.0 first with its own installer. Keep its FusionFix.
+  https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0
+  Back up d3d9.dll and the .trex folder. Then choose RTX Remix in IV6. It replaces d3d9.dll and files in .trex.
+  I tested IV6 1.5 on gta4-rtx 1.8.0: driving, the ice rink, the phone and the pause map, day and night. My base mod was an older one, so a few trees can look different with the newest one.
+- IV6_Report.txt now says Project IV6 1.5.
+
+PAUSE MENU
+- The mouse works on every page: tabs, rows, cards, sliders and arrows. Right click goes back. In Load Game and New Game the first click selects and a second click starts, after the usual question. To disable mouse controls, set MenuMouse=0 under [Pause] in VIMinimap\VIMinimap.ini and restart the game.
+- No more flicker, black boxes or leftovers of GTA IV's own menu under ours.
+- Load Game and Plugins use the full page. Long display mode names no longer overlap the slider.
+
+FIXED FROM YOUR REPORTS
+- Your personal vehicle stays where you parked it, through saves, loads, missions, dying and getting arrested. Same paint, parts and damage, no delivery fee just because you loaded a save.
+- Every save has its own bank now. Money you banked no longer comes back as cash after a load. SharedBank=1 in scripts\VIBank.ini gives you one bank for all saves of a character again.
+- Waypoints: the GPS route ends on the street next to your pin and not on the bridge or road above it. Same for the phone's Maps.
+- RydeMe: a driver who gets stuck backs up and drives on, and rides no longer end on a timer.
+- Import Garage cars are less likely to flip in sharp turns.
+- If scripts fail to start after you load a save, they now restart automatically.
+- Heat star: it goes away a short while after your clothes and car no longer match what the police know.
+- On a controller, nitrous moved from A (the handbrake) to L3 (press the left stick). NitroPad=0x1000 in scripts\VIDrive.ini brings the old button back.
+
+1.4 and earlier changes (for current installation steps and controls, see INSTALL.txt and Controls.txt)
+
+1.4
+- Bank of Liberty opens for free-roam robberies. Collect marked bills at three counters, deal with a guard and CCTV, and open the timed reserve downstairs.
+- Carry a fitted duffel, hide it in a parked car, retrieve it and cash out after losing the police. Back-mounted weapons move out of the way while carrying the bag.
+- Liberty Street Series brings four sprints, four two-lap circuits, rolling challenges and up to three rivals. Fixed courses keep five best times each.
+- Rival drivers check the road ahead, brake for turns and look for passing gaps. Stalled drivers on the Broker sprint can try a road target around the bend.
+- Six body kits for the original Sultan, Sultan RS and Comet. Choose a preset or mix individual parts at the workshop.
+- See Controls.txt for the keys and controller buttons.
+
+1.3
+- Vinyl Studio now covers the Futo hood. Use the Top view to design across it.
+- Fixed the camera room after using a safe and moving between interiors.
+- Shop staff who see you open a safe or take the cash can call the police. Staff who spot you planting a charge run for safety.
+- CCTV recordings feed the wanted HUD. A matching outfit appears as a hanger icon. Removed the separate Identified countdown and duplicate police recognition check.
+- Street race starts appear on the pause map. The blue dots no longer crowd the minimap. Active race checkpoints still guide you.
+- NEW - Shop safes: the shops with a cash register (Russian shop, clothes shops, laundromats, takeout restaurants, TW@, Burger Shot, Cluckin' Bell, the diner...) have a safe in the back. The code is always on a note somewhere in the same building (Focus marks it), or plant an explosive on the door and get clear - the police will come.
+- NEW - CCTV: shop and station cameras only see you when there really is a camera looking your way. Break the security computer in the back room to destroy the local footage before the police identify you.
+- NEW - Town titles: arriving in a borough or a major district shows its name GTA 6 style (VICityEvents.ini: Districts=0/1/2, Panoramas=1 for illustrated titles, Banners=0 turns them off).
+- NEW - Our cars now drive around in traffic as stock versions (a stock R34, Supra, Evo...), driven by NPCs, so you can steal one and build the Fast & Furious kit at the workshop. They are rarer than normal traffic.
+- In the full 1.3 download, the 276 vehicle variants use far less memory: textures 1163 MB -> 416 MB (the variants of one car now share the textures they had in copies) and models 4222 MB -> 3756 MB (repacked, same shape). Same look in game.
+- Performance - robberies (VI Rob) cost a third of what they did per frame (1.3 ms -> 0.4 ms).
+- Gun slings: guns sit closer to the back, a lone RPG or long gun is placed on its own, the thigh strap's lower band is fixed.
+- Fixed a crash when switching character from TBoGT/TLAD back to Niko (stale interior data, mostly with RTX).
+- Fixed Brief and Progress showing GTA IV's own pages without RTX (standard renderer).
+- Street races stay as in 1.2.3; their old district banner is replaced by the new town titles. Banks and the cash bag are not in this update yet.
+
+1.2.3
+- Fixed GTA IV crashing a few seconds after loading into the safehouse (GTAIV.exe+0x64A358), mostly without RTX and with FusionFix's VehicleBudget at 0. GTA IV only had room for 50 loaded car models at once; with the Import Garage cars in traffic it ran out. IV6 now gives it room for 100 (what FusionFix itself uses for bigger car budgets).
+- iFruit: early in the story the phone only listed Video Editor and Quick Save. The full phone now shows from the start.
+- iFruit: an alarm no longer takes the phone out (it could freeze the First Date bowling). It shows as a notification and stays quiet during missions, minigames and calls.
+- iFruit: the Classic and Touch phones get their own notifications instead of the GTA 6 card, and the Classic one is smaller.
+- iFruit: indoors, where GTA IV will not take the Classic or Touch phone body, the whole phone is the iFruit there - no more screen of one phone on the body of another.
+- iFruit: the notification banner was cut off at the top of the screen.
+- iFruit: with Russian GTA IV, contact names and texts showed as dots and commas. They now show in Cyrillic.
+- iFruit: the Cheats card dials its number again.
+- iFruit: if the phone cannot attach to your game, IV6 now steps aside and GTA IV's own phone works (a message says so; details in scripts\iFruitOS.log).
+
+1.2.2
+- Pause menu: with the official FusionFix (5.x) the GTA 6 pause menu and map stayed GTA IV's own. FusionFix hooks the spot IV6 read the menu page from; IV6 now finds it anyway.
+- iFruit: inside interiors (Roman's apartment) only Niko's hand showed when the phone was out, with and without RTX Remix. The phone now stays in his hand there.
+- RTX Remix: doors and moving objects no longer leave copies behind (rtx_comp\addon_settings\iv6_motion.*).
+- Keep the chase view on small bumps and prepare cinematic camera shots over several frames to reduce impact hitches.
+- IV6_Logs/IV6_Report.txt now records crashes and vehicle counts automatically.
+- Reserve space for Import Garage before loading cars. Check the archives and available slots before adding vehicles.
+- Report registered models and safety checks in VIMinimap/VIMinimap.log.
+- Correct installer XML encoding and simplify the default installation.
+
+PROJECT IV6 - CHANGES
+
+1.2.1
+  - Fixed GTA IV crashing on start, or 5-10 seconds after loading a save (also TLAD and
+    TBoGT saves). 1.2 shipped car tables from our test PC (images.txt, cargrp.dat, fdvap
+    tables, language files) that named car packs most players do not have.
+  - The Fast & Furious cars (Import Garage) now work on any GTA IV with nothing else to
+    download: VIMinimap.asi loads our 276 vehicle variants, their colors, names and traffic slots
+    from our own files next to the game's (common\data\iv6garage.*, update\IV6Garage).
+    No game table is replaced, so other car mods keep working alongside. GTA IV only:
+    episodes are untouched.
+  - Fixed engine stages making cars spin out and refuse to steer (reported by TahaEren). The
+    engine push kept forcing the car's speed along its nose through bends; it now stops
+    while you steer, so an upgraded car turns like a stock one and is still faster.
+  - GTA 6 pause menu and phone screen: the hooks they need are now made on their own at
+    load, also with GTA IV's HUD or radar switched off in its Display settings, and a
+    fault in the Mod Shop paint step can no longer stop them.
+  - VIMinimap\VIMinimap.log now says plainly when the HUD cannot draw (wrong game
+    version, or another mod that took over the radar) and what the Import Garage loaded.
+
+1.2
+  - Vinyl Studio uses translucent menus, regular workshop type and clearer controls.
+    Supported renderers soften the scene under the menus while you edit.
+  - Vinyl Studio now opens on the car with separate body and window views.
+    Place shapes in three steps, stamp copies, insert masks and reuse saved sides.
+    Fixed intermittent dark car windows while vinyl layers were being drawn.
+  - All imported cars support 12 underglow colors in the shop, including movie kits.
+    Lights follow the front and rear tracks and stay inside the bumpers.
+  - Vinyl Studio adds placement maps for 60 compatible models. Choose body or glass,
+    control the surface angle, snap layers to the car and adjust their finishes.
+  - Custom vinyl fitting costs $350. Stripes and wraps start at $100.
+    Editing a fitted design, saving drafts and sharing designs are free.
+    A cash shortfall keeps the preview open and shows the missing amount.
+  - Vinyl Studio adds a 96-color picker, editable two-color gradients, smoother shape
+    previews, filtered textures, single-step drag undo and a warning before discarding edits.
+  - Added Import Garage, movie conversions, finishes and recorded engine audio.
+  - Added street sprints, optional district names, greeting reactions and park workouts.
+  - Revised phone controls, driving upgrades, garage checks, skills and shop safes.
+    See Controls.txt for key bindings and ImportGarage for the model list and credits.
+  Fixes for the reports on the Nexus page (Bugs and Posts), and GTA 6's pause menu and map.
+  - New: GTA 6's pause menu and map (VIMinimap.asi), in all three episodes.
+  - Left stick panning follows the direction you push. Dragging the map follows the mouse after rotation.
+  - Save and settings prompts outside the recognized pause pages keep GTA IV's controls.
+  - The phone waits for the game's Camera row and recognizes a scripted viewfinder.
+    To request it manually, hold Shift while selecting Camera or hold the controller's
+    confirm button on Camera for half a second and release it.
+  - Parked car locks are released for passengers too. Registration skips job vehicles
+    and checks the vehicle model when matching a stored car.
+  - LB and RB switch pause tabs and the Skills and Options pages. The phone yields controls while paused.
+  - The pause map keeps an overview loaded and streams nearby detail as you move around the city.
+  - The phone now uses its own screen texture and restores the world rendering state when it finishes.
+    This fixes a case where the ground could disappear when using the phone.
+  - Niko can use a classic keypad phone, a touchscreen or the automatic story upgrade.
+    Hold Back or V and go to OPTIONS > PHONE. Original iFruit is still the default.
+    Classic has a recessed LCD, a standby clock with four shortcuts and a numbered icon menu.
+    All 24 apps use the same actions as the other handsets. Each menu position matches a physical key.
+    The selected key stays turquoise until you move the selection.
+    While standing still, the hand, phone and camera share one reading pose. Classic and Touch sit lower in the palm.
+    The minimap checks nearby doors as you approach. White squares mark unlocked entrances outside, and short lines mark them on indoor floor plans.
+    Hold Up or Down to scroll faster. The new screen uses larger type and fewer rows at a time.
+    Touch has labeled icons and a fitted focus ring. Both have three pages and larger app rows.
+    LB and RB change pages without putting the phone away. Opening starts on the first item.
+    Fixed the white iFruit case flashing while the other handsets open, close or return from apps.
+- Map pins can be cleared by choosing them again. Mouse picks follow street elevation on tilted maps.
+- Family Savings moves your chosen amount between savings and checking. Added a receipt for manual
+  deposits from the same unchanged starting wallet to reduce repeat payouts on reload.
+- Greetings can use the person in front of the camera when native focus is off. Occupied cars and
+  driver changes are excluded from parked-car locks.
+  - Panning in the phone's Maps app no longer turns the gameplay camera.
+  - The optional FOMOD installer lets you select individual modules and starting settings.
+  - New: GTA IV colours - one switch (hold V > OPTIONS > LOOK "GTA IV colours", or VIMinimap.ini [Look] Theme = Episode)
+    for everyone who wants GTA 6's HUD in GTA IV's atmosphere. The design stays GTA 6's everywhere; the colors follow the
+    episode you play (hudColor.dat: IV's orange, The Lost and Damned's red, The Ballad of Gay Tony's pink): the minimap's
+    ground, blocks and raised roads in GTA IV's radar grays, the pause map in GTA IV's map grays, the menu pages'
+    skyline in the episode's dusk, the accents of the menu, wheel, cards, prompts and keypad in the episode's color.
+    Live, no restart; Theme = IV / TLAD / TBoGT fixes one.
+  - Map streets and paths reconnect across missing stretches. The route preview follows one-way streets,
+    starts at the nearest stretch of road and avoids false turns between roads on different levels.
+  - The minimap shows more of the block and clearer streets. The arrow stays above shop icons.
+    Elevated railways, bridges and covered roads use separate surfaces. Concrete streets follow
+    the paved width more closely. Both maps share the updated street and building data.
+  - Indoors, the minimap zooms in to show walls and furniture around you. Adjust InteriorZoom under
+    [Panel] in VIMinimap.ini to change the indoor view. Stepping outside restores the street view.
+  - The 3D pause map uses road height for routes and markers on bridges.
+  - Interior floor plans separate the walls, counters and walking space. Colored bars mark doorways.
+    Narrow rooms get extra zoom. The GTA IV themes keep the same floor plan in episode colors.
+  - The 3D pause map lowers tall buildings so you can follow the streets. Roof outlines stop at the
+    edges of each building. In the top-down view the rooftops line up with their footprints.
+  - Bridges and elevated railways use their relative heights. Offscreen icons spread along the frame.
+    The radar hides small rooftop details and keeps the larger structures visible. Building shadows
+    are softer. Interior walls and counters have depth, with a separate night palette in the default theme.
+  - The indoor minimap checks the floor and stair treads under your feet. In multi-level buildings,
+    the upper left shows the current level and total, counted from the bottom. Stairs stay visible
+    across landings. The first safehouse now includes the lower entrance.
+  - On the minimap, buildings keep their walls as you approach a door. The floor plan appears
+    when you enter. Restored missing facades, cleared false roofs over paths and courtyards,
+    and matched shadows to the revised roofs. Buildings stay visible with ChaseMap enabled.
+  - Map shaders compile once during loading. The minimap loads nearby tiles ahead of time.
+  - The pause map keeps walking routes and joins the line around bends. Changing destinations refreshes
+    the route and pin. Nearby icons give priority to the selected place.
+  - The episode themes tint the map and radar together and keep the same controls and layout. Waypoints
+    use the episode's purple. Junction checks now search nearby streets instead of the whole city.
+  - The minimap goes while the weapon wheel is open, so its quick slots no longer sit on top of it - however the wheel
+    opens (Tab, LB, in a car). Gunplay.ini WheelHidesMinimap = 0 keeps the minimap.
+  - Fixed (Nexus, reported since 1.1):
+    - Saving (the phone's Save Game, the safehouse bed, a mission's save prompt) showed the pause map instead of the
+      save slots and held their keys, so you could not save or get out. The save list is now its own page: GTA 6's
+      backdrop and a SAVE GAME heading over GTA IV's own slots.
+    - A call coming in while you drive put you in first person and could not be answered until you left the car. A
+      ringing call now comes up on the game's own answer screen, on foot and in a vehicle.
+    - The phone came out over trainer menus: when the game held its phone back (a trainer's menu or a cutscene with
+      your control off), the GTA 6 phone pressed Up again on its own to force it out, and every Up / D-pad Up blanked
+      the screen for its take-out. Neither happens while the game holds the phone back.
+    - Sometimes you could not get out of a car: with the phone up and the car still moving, the exit button only put
+      the phone away, and a second press while it was going away was lost too. One press is now one exit at any speed
+      (slow: he steps out; faster: GTA IV's own exit at that speed), and a press while the phone goes away counts.
+    - The phone while driving: the first-person view with the phone in his hand is now for a car standing still. Driving
+      (over ~10 km/h) the phone comes up on screen with the game's own third-person camera, as on a bike - at the
+      take-out, or the moment you drive off with it up (before, the view shook off the hold under throttle). It stays
+      on screen until you put it away. OPTIONS > PHONE "Phone on screen while driving" (scripts\iFruitOS.ini
+      DriveOnScreen = 0: in his hand at any speed).
+    - Switching the GTA 6 phone off (scripts\iFruitOS.ini Enabled = 0, or OPTIONS > PHONE) now gives GTA IV's own phone
+      back for real at the next start: its own screen resolution and its own model (the iFruit model is set aside
+      as ModernPhone.img.off and put back when you switch the phone on again). Before, GTA IV's menus were drawn on
+      the iFruit's screen and you could not see what you were selecting. Under RTX Remix the phone's flat-screen
+      setting (rtx_comp\addon_settings\ifruit_phone.toml) is set aside too, so gta4-rtx draws GTA IV's phone as it
+      always did. Switched off in game, it tells you it takes effect at the next start.
+    - The phone's stutter (Nexus: "laggy", "frame drops"). Measured on a test PC, the take-out's worst frame went from
+      80 ms to about 30 ms, and to the game's own ~23 ms when you take it out again within 25 seconds:
+      - The phone's pictures stay loaded for 25 s after you put it away outdoors, so taking it out again loads
+        nothing. Indoors (pool, bowling, darts, air hockey) and in a minigame they are still given back after 2 s.
+        scripts\iFruitOS.ini TexHold (0 = always 2 s).
+      - Finding the phone in Niko's hand read the position of every object in the world (~230) in one frame, and
+        again every quarter second until the game had put the phone in his hand. It now looks at 48 a frame.
+      - The first page drew every word letter by letter as sprites in the take-out frame; it now goes to VI HUD's
+        sharp text from the first frame, as every later frame did.
+      - The log was written on the game's thread (~25 lines at each take-out); it is written in the background now.
+      - The drawing hooks no longer run any of the phone's code while the phone is away (it costs ~0.2 ms a frame
+        with the phone in your pocket).
+      - Test switches in the game folder are looked up from a list kept by a background thread, not on the disk
+        every frame; and the phone's code is compiled in the background a few seconds after the game starts, so the
+        first time a page comes up no longer costs a frame.
+    - Cheats: a cheat number dialed on the GTA 6 keypad (the Phone app's keypad, then Enter / the green call button)
+      works - 267-555-0150 gives a wanted star. The keypad types the number into GTA IV's own dial pad.
+    - Cheats without the numbers: the Phone app (Contacts) has a Cheats card under All Contacts - GTA IV's cheats
+      sorted into short lists (Health & Armor, Weapons, Wanted Level, Cars, Bikes, Helicopters & Boats, Weather & Radio;
+      in The Lost and Damned and The Ballad of Gay Tony, that episode's own cheats). Pick one and Enter dials its number
+      for you. OPTIONS > PHONE "Cheats in the Phone app" (scripts\iFruitOS.ini Cheats = 0) takes the card away.
+    - The phone on screen (a call, ringing, or the phone up with no hand view) was GTA IV's own wide phone model seen
+      at a slant, the GTA 6 page pulled across it - round buttons came out as ovals. On foot it is now the same GTA 6
+      phone as on a bike or in a car, at its true shape on any screen. OPTIONS > PHONE "GTA 6 phone on screen
+      (calls)" (scripts\iFruitOS.ini ScreenPhone = 0) brings GTA IV's corner phone back.
+    - VI HUD's cards (WAiNK, the wanted card, skills) no longer cover the phone on screen: they stack above it, and the
+      SELECT / BACK rows sit to its left (on foot, on a bike, in a car). In the hand view the cards stack above the
+      REMINDERS / SELECT / EXIT rows. The same on any screen shape (checked at 16:9 and 21:9).
+    - VI Drugs took over any pedestrian in a dealer's clothes near a corner - during a drug-deal mission that was the
+      mission's own man, who then stood frozen (Blow Your Cover). It never takes a mission's people now, and takes
+      nobody while a mission is on.
+    - Story missions (Nexus: Corner Kids in The Ballad of Gay Tony - "the police get stuck in place, you can't kill
+      them, the mission can't go on"). A mission's own people (its cops, its gang) follow the mission's orders and
+      ignore everything else; Gunplay's Focus arm / leg shot took their gun and knocked them down, and with no gun
+      and no new orders they stood where they were. On a mission they now take an arm or leg shot as a normal hit
+      (head and heart shots still kill). scripts\Gunplay.ini MissionVitals = 1 gives the old disarm / drop back.
+      VI Drugs also puts no dealers on the corners while a mission is on, and hands its own back to the game.
+    - The 2D map option for radar.img map mods (OPTIONS > "2D view: GTA IV map") opened on GTA 6's 3D map, and the
+      game's own map came only after V. It now opens straight on GTA IV's map (your map mod's); V / pad X still switches
+      to GTA 6's 3D map and back.
+    - The route's fade on the minimap: off the line (in a lot, on a sidewalk away from the road) the route began at its
+      first road node with a hard edge, and far from the destination a long stretch ran solid through the arrow. Its start
+      now always fades in, and it fades into the arrow at any distance from the destination.
+    - The minimap's buildings vanished for seconds at a time on foot: GTA IV also reports an "interior" next to some
+      shops and structures outdoors, and the minimap switched to its indoor floor-plan view with nothing to show. It now
+      does so only where there is an interior or a building round you.
+    - A dot trailing behind the arrow when driving: a blip on your own car (another script's personal-vehicle blip, a
+      mission car) was drawn a moment late behind you. Blips on your own car or on you are left off the minimap, as GTA
+      does.
+  - VI Mod Shop supports 60 original civilian cars. Pick a compatible hood, change
+    wheels and paint or tune the car. Movie conversions use the import menu.
+    Vinyl Studio offers 248 shapes and letters, masks, groups, mirroring and local design exchange.
+    Visual camber works with stock and custom rims. Lowering is limited to cars with clearance.
+    Fourteen rim styles include Heritage 17, Apex V5, Club LM, Vector F10 and Deep Dish Six. Pick satin
+    or chrome, mix wheel colors and choose among four tire patterns.
+    The parts are GTA IV's (update\VIModShop\IV): in The Lost and Damned and The Ballad of Gay Tony the shop offers the
+    lowered suspension only, and VI Safe's shops keep GTA IV's own brass-wheel safe.
+  - New: VI Safe - shops keep a safe behind the counter. The code is on a note somewhere in the building (Caps Lock / L3
+    + R3 marks it for a few seconds), or hold E (pad LB) to plant a charge and blow the door.
+  - Underglow has twelve colors. The lights follow the sills and bumpers using RTX Remix tube lights
+    or overlapping point lights in the original renderer. Stock switches them off.
+  - New (Nexus requests): VI Rob - stick-ups, shop robberies (the clerk hands over the cash, or you open the register
+    yourself), mugging; the takings go in a bag you stash at a safehouse or one of your garages, and the shop's cameras
+    identify you unless you destroy the footage. VI Drugs - eight dealers, each in his own place (a $ icon on the map
+    with his name), buy and sell; each one
+    pays top money for one thing: Smokey and Mambo for weed, Snow and Ice for coke, Doc for pills, Lefty the fence for
+    valuables taken in muggings, The Bookkeeper and The Notary launder a robbery's bag (90 cents on the dollar - the
+    safehouse stash keeps 75 while they are about). VI Drive - engine and nitrous parts from the Pay 'n' Spray,
+    Drive Focus (Caps Lock / L3 + R3) that shows the police around you, and a compass (off unless switched on).
+    The nitrous works like GTA 6's: $5,000 at a Pay 'n' Spray, hold Left Shift (A on a controller in 1.2, L3 in 1.5) at full throttle (or press once,
+    in OPTIONS) - blue flames from the tailpipes, a blue glow behind the car, the edges of the view tinted soft blue,
+    and a blue ring over the minimap beside the engine and fuel gauges that drains and refills by itself. Some street
+    cars you take already have a kit (sports and muscle cars more often) - a help box tells you. With RTX Remix the
+    flames are drawn IN the scene (VI Minimap), so poles, walls and the car's own body hide them, and they stay on the
+    pipes at any speed; without RTX they are drawn over the picture as before (VIDrive.ini: RemixFlames, FlameGlow,
+    FlameLength, RtxFlameLead; PipeFix for a car model whose exhaust points miss its pipes).
+  - Pause menu and map: GTA 6's pink accent again for every character (the per-character colors - Niko blue, Johnny
+    orange, Luis pink - are an OPTIONS switch, off by default).
+  - Loading: the 5-10 second freeze after a save loads (the vanilla HUD, then the GTA 6 HUD) is gone - the scripts ship
+    built instead of being compiled at every start. See INSTALL.txt for current upgrade instructions.
+  - Navigation: on a long straight road the minimap's route no longer turns round halfway to the destination and points
+    back until you arrive; the line starts at you and the turn card counts down to the right end.
+  - Police: once you are tased or have your hands up, the cops hold you at gunpoint while one comes to cuff you - no more
+    tasing again and again until you die. Run from an arrest and you get tased; after a second tase in the same chase
+    there is no getting away. No robbery or mugging prompts while the police have you.
+  - Radio strip: a fast scroll no longer leaves the strip on one station while another plays - the pick is asked for
+    again until the game confirms it, else the strip shows what is really playing.
+  - Minimap: while the police chase you, the streets and your route stay visible under the red and blue flood
+    (VIMinimap\VIMinimap.ini ChaseMap = 1; 0 = GTA 6's flat panel).
+  - Minimap: tap D-pad Down to show it on foot, like Z on the keyboard (scripts\VIMinimap.ini PadZoom).
+  - Minimap: GTA IV's own buildings, like the pause map - the game's models with a depth buffer instead of blocks sorted
+    by distance (no walls seen through, no stray blocks, no wrong overlaps), landmarks in their own colors. A building
+    over you or your route still sinks out of the way (VIMinimap\VIMinimap.ini RadarCity = 0 for the blocks).
+  - Witnesses: silencing the one on the phone no longer ends the call if others saw it - the next one calls; a big crowd
+    calls faster.
+  - VI HUD and VI Extras keep trying to load their pictures instead of giving up after the first frame (the reason
+    for "only the minimap is GTA 6"), and say on screen why when they can't (see IF SOMETHING DOES NOT SHOW in README.txt).
+  - Money: anything you buy is paid from cash and bank together (garage registration, Pay 'n' Spray, phone apps, Real
+    Estate) - Bernie's Infernus ($43,000 to register) can be stored at last. Wallet cap "off" in Options really is off.
+  - Money: loading a save no longer doubles the money over the wallet cap or brings the bank card's money back twice,
+    and quitting with the card on no longer loses the bank. The bank file is written safely (a crash cannot empty it).
+  - Vehicles: Roman's taxi and other story cars are never "recognized" or tracked; police and emergency vehicles show
+    their own names when scanned.
+  - Garages: switching character tidies away the old character's cars and deliveries; selling in a bay puts you
+    outside the door; a locked register row says why (garage full, garages off, not enough money). Stored cars step
+    aside for missions that need the garage.
+  - Stamina: holding Sprint (a jog) no longer drains the bar; only a real sprint does (VI HUD and VI Body).
+  - Gunplay: Focus (L3 + R3) no longer leaves you crouched. The reticle sits where your bullets go (walking camera and
+    recoil included); shotguns get the drive-by reticle, the sawed-off on a bike too. The weapon wheel draws after
+    loading any save.
+  - Weapons: SMGs have their own wheel slot and can be stowed in a trunk. The trunks of your saved cars open, STORAGE
+    has a Weapons row, taking a gun no longer deletes the one in that slot, and a respray keeps what is in the trunk.
+  - VI Sling: oversized strap pieces (the "giant flags on his back") are left out.
+  - HUD pictures that did not load (an all-white crosshair, wheel or HUD) are found: plain shapes stand in and the
+    screen names the file to check (Gunplay, VI HUD, VI Extras).
+  - iFruit: no crash when the phone comes out or goes away on setups where its pictures do not load. You can leave a
+    car after a call or with the phone up; a controller's left stick walks you out of the phone view. Round icons and
+    words keep their shape on 16:10, 21:9 and 4:3 screens. Dialing by hand works (taxi, Zip, missions), photos count
+    for mission objectives, friend calls no longer put the camera inside Niko's head, the phone no longer shrinks in
+    his hand, TV and darts screens no longer show the phone, and the inbox keeps every thread. The handheld view no
+    longer sits on his hand looking down at an upside-down phone: a wall test the common ScriptHook lacks read every
+    spot as a wall.
+  - Character Switch: each character has his own phone (contacts, messages, garages, vehicles); coming back from
+    The Ballad of Gay Tony no longer leaves the sky black.
+  - RydeMe: pad A works, not only E. Episode mission icons (TLAD, TBoGT) show on the minimap.
+  - WASTED / BUSTED: the sound and the white flash each have their own switch; world prompts (open the trunk, a dealer,
+    a robbery, a break-in, the drive compass) no longer draw over the WASTED / BUSTED screens or the crash camera.
+  - New switches in OPTIONS (hold V), all applied while you play: GTA 6 pause menu and map (off = GTA IV's own menu),
+    2D view: GTA IV map (for radar.img map mods), menu color per character, GTA IV buildings on the minimap, streets
+    under police colors, nitrous flames, nitrous blue screen edges, nitrous press-once, street cars with nitrous,
+    WASTED / BUSTED sound, WASTED / BUSTED flash, the GTA 6 radio strip, GTA IV's own top-right HUD, robberies,
+    robbery prompts, opening a register yourself, the robbery bag, shop cameras, drug dealers, dealer specialties,
+    dealer places on the map, the police search ring, hiding to lose
+    the police, busted takes your cash, sleeping clears the heat - and the GTA 6 phone itself (off = GTA IV's own phone, from the next start).
+    The phone's Settings > Third-Party Plugins pages list the same switches (VI Drive's page was named "Vidrive").
+1.0 - first release as one package
+  Every part in one install, tested together. New since the parts' last separate releases:
+  - VI Sling (new): long guns on his back, the RPG across it, SMGs on his thigh, drawn and put back by hand.
+  - VI Trunk, WAiNK car theft, garages and Scooter Bros, RydeMe, ATMs, street life, traffic stops, the weighted driving
+    camera and VI Body (new).
+  - The GTA 6 phone replaces the iFruit phone; Settings > Third-Party Plugins switches every part.
+  - VI HUD: police on foot stop you over a gun they see slung on you (hands up and you go free; resist and you are
+    wanted; a rocket launcher gets you arrested); security cameras are GTA IV's real ones (228 on the map) - a camera
+    in the same room reports a crime at once; witnesses report only what they saw or heard.
+  - VI HUD: police no longer show as dots on the minimap while you are wanted (they were found by the wrong ped type);
+    the OPTIONS tab switches every part of the package; a car tracker's call goes straight to the police; payouts go
+    straight into your BuckMe account.
+Earlier standalone releases (included in Project IV6)
+Gunplay 1.6 (changes since Gunplay 1.4, including the unreleased Gunplay 1.5 fixes)
+- Fixed: in gameplay cutscenes the aim camera "went way off" (thanks Kalip514). A mission shows its own camera while you still have control; Gunplay kept running its aim camera over it, and switching its camera off turned the mission's camera off too. Gunplay now steps aside while another script's camera is on screen, comes back when it ends, and never switches a mission's camera off. Tested with a mission-style camera over Niko.
+- Fixed: in a car the drive-by crosshair popped up when you accelerated on a controller (thanks shinycardboard). The triggers are brake / gas in a car, and the game reports them as aim / shoot too. The crosshair now shows only while you hold LB to aim from the car, or right after a shot. Tested with gas held, and gas + LB.
+- Fixed: the reticle, the health / Focus bars and the weapon wheel could be invisible while Focus still worked (thanks javidfx791, RaMsOc2, Crust1992, ShiggusDiggus, Link06, lostinflathill, TrueIdiotYT, and hyseak earlier), or vanish after a save load or an episode switch until the game restarted (thanks stonem09). Gunplay drew to a fixed screen number (8) that the game hands out at run time (VI Minimap, for one, makes it hand out another); it now reads the real one every frame. Seen in game: 8 as Niko, 10 and 12 after Character Switch loaded The Lost and Damned and The Ballad of Gay Tony. scripts\Gunplay.log notes the number ("screen render id").
+- Fixed: Focus could not be used with sniper rifles or thrown weapons (thanks stonem09). It now works with every weapon you aim except melee: sniper rifles (in the scope), grenades, molotovs and sticky bombs too.
+- Fixed: picking a weapon on the wheel while in cover pulled Niko out of cover (thanks stonem09). The wheel no longer switches cover off when you are already in it, and the new weapon goes into his hands without forcing him out.
+- New: GTA 6's walking camera with its three distances, Near, Medium (the default) and Far, on the game's own camera button (V / Back), in GTA 6's order. I measured GTA 6's framing from gameplay footage (where the character's head, body and the horizon sit on screen, the 50-degree field of view) and matched it to within half a percent of the screen in all three views, standing and walking. It glides between views, trails back a little when you run, comes closer when a wall pulls the game's camera in, and steps aside for the aim camera, the sniper scope, the phone, vehicles and cutscenes. FootCam = 0 in Gunplay.ini turns it off. Tested with RTX on and off.
+- New: SimpleDot = 1 in Gunplay.ini draws one plain dot instead of the GTA 6 reticles, with DotSize and DotAlpha for its size and transparency (thanks Nekoblah). Works with the aim camera on or off.
+- The idle dot (a gun out but not aimed) now hides in cover unless you peek or aim (thanks Bekbobek).
+- New: changes to Gunplay.ini apply while you play, within 2 seconds (no restart): edit it by hand and the change shows in game (Project IV6 uses this for its options menu).
+- GunplayMirror.asi also poses the hand on the GTA 6 phone of Project IV6 (the thumb on the phone's edge, off the screen). The shoulder mirror is unchanged; Project IV6 includes this file. Remove the standalone Gunplay mod before installing IV6.
+- Tested in game with ScriptHookDotNet 1.7.1.8 (the public one); compiles on 1.7.1.9 too.
+
+Character Switch 1.0.4 (everything since 1.0.2, the last version on Nexus: 1.0.3 was never uploaded, its changes are in here)
+- Fixed: alt-tab out of full screen could crash the game on the way back. Alt-tab makes the game rebuild its graphics device, which only works once every mod has let go of its graphics resources; the plugin kept one of its drawing states. It now lets go of it first. Tested with a forced device loss (what an alt-tab does): the game rebuilt it and carried on.
+- New: ScriptPicker = 1 in scripts\CharacterSwitch.ini draws the picker with the game's own sprites instead of the plugin's overlay (thanks Roforme). For setups whose D3D12 / Vulkan layer hides the overlay: holding the switch button gave the top-down view but no portraits.
+- The picker shows the man's full name (NIKO BELLIC, JOHNNY KLEBITZ, LUIS LOPEZ) with his story under it in small (thanks stonem09).
+- Fixed (with Gunplay 1.6, VI HUD 1.2 and iFruit 1.3): their pictures vanished after a switch (thanks stonem09). A switch loads another episode and changes the screen number scripts draw to (8 as Niko, 10 as Johnny, 12 as Luis); those mods and Character Switch's own picker now read the real number every frame.
+- Fixed: picking a character could take the camera up to the top-down view and bring it straight back without switching (thanks koper1994). With more than one GTA IV profile folder (for example two copies of the game, or two accounts), the switch could prepare the new character's save in a folder the game was not using. The switch now checks the folder the game has just saved into before it loads. If a switch still cannot go ahead, it says why on screen and in scripts\CharacterSwitch.log.
+- New: Enabled = 0 in scripts\CharacterSwitch.ini switches the mod off (holding the switch button does nothing), and changes to that file apply while you play, within 2 seconds.
+- Tested in game with ScriptHookDotNet 1.7.1.8 and 1.7.1.9.

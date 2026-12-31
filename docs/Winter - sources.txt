@@ -1,0 +1,79 @@
+PROJECT IV6 WINTER: LICENCES AND SOURCES
+Cars: importgarage\vehiclecredits.md. Engine sounds: scripts\iv6audio\recorded\credits.md. The rest: licenses.txt.
+
+PROGRAMS IN THE PACKAGE
+  IV6 scripts, VIMinimap, winter          CC BY-NC-SA 4.0, as in every published version (licenses.txt)
+  HUD and minimap                         changed version of GTA VI-Inspired HUD by Geckomacabre, its own licence:
+                                          LICENSE_GTA-VI-Inspired-HUD.txt
+  IV6 Fix (changed FusionFix)             GPL-3.0, ThirteenAG, Parallellines0451 and contributors, standard version only. Its
+                                          complete source is in the download: source\IV6 Fix (plain files)
+  Ultimate ASI Loader (dinput8.dll)       MIT, ThirteenAG, standard version only
+  ScriptHook.dll                          Aru. Non-commercial use only, unchanged file. IV6 Licences\ScriptHook - licence.txt
+  ScriptHookDotNet (changed)              MIT, HazardX and contributors, with changes from Tomasak's fork. Its vector and matrix
+                                          classes are based on SlimDX, Copyright (c) 2007-2010 SlimDX Group, MIT:
+                                          IV6 Licences\SlimDX - MIT.txt
+  DXVK 3.0.2 and 2.7.1                    zlib, Philip Rebohle, Joshua Ashton, Robin Kertels, Jeffrey Ellison, unchanged
+                                          files, standard version only, IV6Render64\LICENSES.txt
+  64-bit drawing (changed b-bridge)       MIT, NVIDIA / gutbash, standard version only, IV6Render64\LICENSES.txt
+  RTX Remix runtime and bridge (changed)  MIT / zlib, NVIDIA and DXVK authors, GTA IV branch by xoxor4d, RTX version only;
+                                          all texts, also of the parts inside: IV6 Licences\RTX Remix - licences.txt
+  MinHook                                 BSD 2-clause, text in licenses.txt
+  Hair physics (code only, not used yet)  based on AMD TressFX 4.1, MIT, Copyright (c) 2020 Advanced Micro Devices, Inc.
+                                          text at the end; https://github.com/GPUOpen-Effects/TressFX
+
+SOUNDS OF WINTER (off until you switch them on)
+  Field recordings, CC BY 4.0, CC BY 3.0 and public domain. Every author and link: VIWinter\winter_sounds.txt (MUST stay in the package)
+
+PICTURES AND MODELS, CC BY 4.0 (author and link MUST stay in the package)
+  Santa                         garagestudios    https://sketchfab.com/3d-models/572030b00ec34063870121a109eb67b7
+  Santa Model                   bharathsrk13     https://sketchfab.com/3d-models/1e80f404af40420583dbf2dc85bd35e8
+  Santa Decoration              Mikko Haapoja    https://sketchfab.com/3d-models/09d9b97ea2a64ef7ad9e6d2b0b10387a
+  deer_full body                zcxsad1          https://sketchfab.com/3d-models/2205809f7e61444db62640b2d02c89f3
+  Santa Sleigh                  PatelDev         https://sketchfab.com/3d-models/03298389717d428dae675d4f88aea17d
+  Sack_v2                       TheDrone         https://sketchfab.com/3d-models/74f60f70effb486faf645519b3dae1a9
+  W011_Snowman                  bimage           https://sketchfab.com/3d-models/55ec16262293420ebce7756a7a918110
+  Big snowman                   alban            https://sketchfab.com/3d-models/b4d693df5ba343bdb2a433d2edaf9b2f
+  Snowman                       Bobflow          https://sketchfab.com/3d-models/dd96270acf684e5e9b8ee61c7acacade
+  Melting Snowman               Jeffrey Tuhtan   https://sketchfab.com/3d-models/85b0b33486d04964a0112d34095fa1f6
+  Little snowman                alban            https://sketchfab.com/3d-models/4f53944ab2c641e383f8a0d335d6b9f5
+  Snowman                       alban            https://sketchfab.com/3d-models/4b8a8977e1aa43419ec9ab6a5070144d
+  Snowman                       joshshadik       https://sketchfab.com/3d-models/9332a8e1e5d643b6bdb284e016627f57
+  Black Knit Beanie             Arkify 3D        https://sketchfab.com/3d-models/edb7f2c044b64d5da40484495239fee3
+  Benjamin Harrison's Top Hat   Connections XR   https://sketchfab.com/3d-models/47915a64e6ea4de6bd5a747e27b0af32
+  Changed by us: posed, cut, combined, repainted, baked on lighter meshes. https://creativecommons.org/licenses/by/4.0/
+
+PICTURES AND MODELS, CC0 (no credit needed, named all the same)
+  Poly Haven, https://polyhaven.com/license : snow_01, snow_02, snow_05, asphalt_snow (Rob Tuytel and others), fir_tree_01,
+     fir_sapling, fir_sapling_medium
+  ambientCG, https://ambientcg.com : ChristmasTreeOrnament 008 013 018 021, Ice002, Snow010C
+  Stuffin3D, https://stuffin3d.com : winter-metal-lantern, nutcracker-soldier, christmas-tree-star-gold
+  Grab3D, https://grab3d.com : wreath, ornaments, jingle bells, garland, snowflake
+
+FONTS, SIL Open Font License 1.1 (only finished pictures in the package, no font file)
+  Inter, Inter Tight (Rasmus Andersson), Archivo (Omnibus-Type), Kaushan Script (Impallari Type), Arimo, Cinzel,
+  PT Serif, Roboto Condensed, Oswald as far as used
+
+OWN WORK
+  Snow shape, tracks, ice, car snow, trees, rink, screens, prints, posters, ploughs, animations, shaders
+
+
+LICENCE TEXT: AMD TressFX 4.1 (the hair physics is based on it)
+  Copyright (c) 2020 Advanced Micro Devices, Inc. All rights reserved.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.

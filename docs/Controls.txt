@@ -1,0 +1,133 @@
+PROJECT IV6 1.5
+
+WINTER
+Shift + G on the keyboard throws a snowball: on foot, in the snow, nothing in your hands, no mission running.
+Wipers run by themselves while it snows. Tyres: hold V or Back, OPTIONS, Winter and Christmas, Cars > Tyres.
+"Everything off" on the same page stops the whole winter. Restart the game to clear the streets too.
+
+NITROUS
+In a car with nitrous, hold Left Shift, or L3 on a pad, at full throttle. It was A on the pad before, which is also the handbrake.
+To get A back, set NitroPad=0x1000 in scripts/VIDrive.ini.
+
+SHOP SAFES
+Use Focus on foot inside the shop (Caps Lock or L3 + R3) to mark the note.
+Read it with R or Y. Face the safe and press R or Y to open the keypad.
+Type the digits or use the D-pad and A. Confirm with Enter or select OK.
+To force the safe, hold E or LB and get clear. The police will respond.
+
+CCTV
+If the shop has recorded you, follow the security computer prompt to
+destroy the local footage before the police identify you.
+
+TOWN TITLES
+In scripts/VICityEvents.ini, Districts=0 shows boroughs and outlying islands.
+The default 1 adds major districts and 2 includes smaller neighbourhoods.
+Use Panoramas=1 for illustrated titles or Banners=0 to hide titles.
+Reload scripts after changing these settings.
+
+BANK OF LIBERTY
+Find the bank under Services on the map. Enter either pair of front doors
+in free roam. Get behind a counter and press R or Y. Stay until one teller
+finishes paying to unlock the reserve. Leaving early keeps only the bills
+you collected. There are three counters and three bags downstairs.
+
+Stop aiming before you press R or Y: at the staff computer beside the third
+counter it erases local footage and stops recording for 45 seconds. Police calls already sent still count.
+At the first reserve bag it starts the time lock. Stay close and don't aim.
+A teller code cuts the wait in half. Check the inner room for the last bag.
+
+Use R or Y at a parked car's trunk to stow or retrieve the bag. Lose the
+police and take your haul to a stash or a money launderer. Arrest or death
+can cost you the take. See scripts/VIRob.ini for the bank settings.
+
+LIBERTY STREET SERIES
+Find a meet on the pause map in Broker, Bohan, Algonquin or Alderney.
+Stop in a car. Press Page Down or LB + X to switch between a sprint and
+a two-lap circuit. Hold K or LB + right stick click to see your five best
+times. Press J or LB + A to join. Wait for the countdown.
+Delete or LB + B cancels. Rolling challenges can appear while driving.
+In scripts/VICityEvents.ini, Rivals accepts 1 to 3. Circuits=0 disables
+circuits and Rolling=0 disables rolling challenges. RacePolice=0 disables
+extra police attention for racing. Ordinary offenses still count.
+
+BODY KITS
+In GTA IV (not in the episodes), open Bodywork > Body Kits in the workshop with one of these cars:
+Sultan       Kairo Touring and Pier 88 Rally
+Sultan RS    Kairo RS and Pier 88 Carbon
+Comet        Altstadt Touring and Nordbogen GT
+Mix bumper finishes, mirror caps, skirts and sport arches separately.
+The Sultan and Comet also have boot-mounted spoilers.
+
+OTHER CONTROLS
+Hold E on the grass in Middle Park, Meadows Park or Castle Gardens for a Tai Chi set.
+Finishing a set awards muscle and strength. G greets and H taunts when targeting.
+Frequent greetings can provoke a warning and then a fight.
+
+The Pay 'n' Spray engine stages now include shift assistance and lateral grip support.
+Remove the lowering kit before buying the visual 35 mm lift. Registration keeps parts.
+Add the line MatchedTuning=0 to scripts/VIDrive.ini to disable extra driving assistance.
+
+Switch characters: hold Left Alt and pick with Left / Right. Pad: hold D-pad Right, pick with LB / RB.
+Switching saves into rows 10, 11 and 12 of the load menu. Keep your own saves out of them.
+
+PHONE CONTROLS
+Use the normal phone key (Up / D-pad Up by default). Arrows or D-pad move.
+Enter / A selects. Backspace / B goes back. Mouse left selects the highlighted item,
+right goes back. Wheel moves across the grid or up/down a list. Hold Shift to swap
+axes. Middle click opens Reminders on the modern home screen or Search on Maps.
+Mouse input requires the game to have focus. An XInput-compatible pad is expected.
+On themed home grids use Page Up/Down or LB/RB to change pages.
+
+Classic standby
+Enter / A shows the menu. A direction highlights a shortcut. Select again to open it.
+Numbers on the top row and keypad with Num Lock on select shortcuts. With Num Lock
+off, use keypad 8/2/4/6 to move and 5 to select. Back from the menu returns to standby.
+
+Dial
+The highlighted number follows the dial cursor. Use the controls above to choose
+a number, or type digits. Keypad * and + enter star and hash respectively.
+Move to Call and confirm separately. Backspace cancels or erases.
+
+Maps, names and alarms
+Type a search or use Y / middle click on Maps. Use the displayed keys with the
+D-pad and A, X for delete. In the garage name editor select OK to finish, or type
+and press Enter. In the alarm editor move between fields with left/right, adjust
+with up/down, or type four digits (24-hour HHMM). Enter / A saves the alarm.
+Native calls, camera and scanner retain their own control schemes.
+
+SHOPS
+Safe positions are tied to each interior layout. The face must be approached from
+the front. Keep the paired VISafe.txt and VISafe.net.dll together. The standard
+VISafe.ini toggle and stored shop identifiers are preserved.
+
+VINYL STUDIO
+    In Cosmetics, open Vinyl Studio. Q/E or LB/RB switches between body and glass
+    views. Each view shows its own layers. All-surface layers appear with the body.
+    Use the arrows or D-pad to browse. Enter or A selects. Back or B goes back.
+    Choose Add decal, then Choose shape. Browse categories with Q/E or LB/RB.
+    Lettering accepts up to 18 characters. Type A-Z, numbers and spaces, or use
+    the controller grid. Use Up/Down or LB/RB to change font and Enter or pad Y
+    to continue. Ungroup the word to adjust individual letters.
+    Pick a colour and preview it on the car. Press Enter or A to start placing.
+    Q/E or LB/RB switches between Move, Scale, Rotate, Stretch, Skew and Opacity.
+    Use the arrows or D-pad to adjust. Stretch changes width and height separately.
+    WASD, left stick or a left-button drag moves the design. T changes precision.
+    F or controller X revisits colour during placement. Space or controller Y stamps
+    a copy and keeps another ready. Confirm to place or cancel the pending copy.
+    Scroll to browse, middle click to cycle, hold middle while scrolling to adjust.
+    Left click confirms the highlighted choice. Right click goes back.
+    Choose an existing layer to edit it. Replace shape keeps placement. Use Colour
+    for gradients, outlines and custom mixes. Select a gradient stop before editing.
+    Press 6 for Finish. The map shows body in white and glass in blue. The dot is
+    the centre of your decal. Gaps and wheel openings are excluded. Target chooses
+    body, glass or both. Angle limit reduces wrapping. Snap to fit centres on an
+    allowed spot. Material, texture and reflection use painted shading and a fixed
+    sky highlight based on panel normals. They do not reflect live scenery.
+    Group below links decals on this surface. Ungroup separates them. A mask cuts
+    through lower layers. Copy other side mirrors the opposite side as a new group.
+    Use Insert design to add the saved view from a local export. Import design in
+    Save & apply replaces the entire project after confirmation.
+    N adds a shape. I or controller View hides the interface. Outside placement,
+    Space or controller X duplicates. G groups, U ungroups, C/X/V copy, cut and
+    paste. Z/Y undo and redo. P saves a draft. O exports. 5 opens Save & apply.
+    New surface settings require a version that reads IV6ART 3. Old designs load.

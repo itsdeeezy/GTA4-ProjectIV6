@@ -1,0 +1,60 @@
+Project IV6 1.5 - installation
+
+YOU NEED
+  GTA IV The Complete Edition 1.2.0.59 (Steam or Rockstar), 64-bit Windows 10 or 11.
+  Standard version: a graphics card with Vulkan 1.3 and the newest driver. That means NVIDIA GTX 900 or newer, AMD RX 5000 or
+  newer, Intel Arc or Core Ultra.
+  About 8 GB of free space on the drive of the game.
+
+PICK ONE VERSION IN THE INSTALLER
+  Standard     Nothing else to download. IV6 Fix (a changed FusionFix), the ASI loader, the script hooks and the 64-bit
+               drawing are all in the package.
+  RTX Remix    You need an NVIDIA RTX card and driver 616.92 or newer. IV6 includes the script hooks.
+               Install gta4-rtx 1.8.0 first with its own installer. Keep its FusionFix.
+               https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0
+               Put the CompatibilityMod and RemixRuntime ZIPs for 1.8.0 in the same folder as
+               GTAIV-Remix-CompMod-Installer.exe. Run it, select GTAIV.exe and say yes to the base mod
+               and the FusionFix it offers.
+               Back up d3d9.dll next to GTAIV.exe and the .trex folder. Then choose RTX Remix in IV6.
+               IV6 replaces d3d9.dll and three files in .trex (d3d9.dll, NvRemixBridge.exe and bridge.conf).
+               I tested IV6 1.5 on gta4-rtx 1.8.0: driving, the ice rink, the phone and the pause map, day and night. My base mod was an older one, so a few trees can look different with the newest one.
+
+WITH A MOD MANAGER (Vortex, Mod Organizer 2)
+  1. Close the game. Back up your saves and the whole scripts folder. It holds your bank (scripts\VIBank_saves), garages,
+     skills, race times and settings.
+  2. Remove or switch off older versions of Project IV6. Installing leaves your saves alone.
+     Careful later: switching characters in the game saves into rows 10, 11 and 12 of the load menu. Keep them free.
+  3. Install the archive, choose the version, choose Recommended or pick your own parts, deploy.
+  4. Standard version with FusionFix already installed: let Project IV6 win the conflict. Do not run both.
+     RTX version: keep the FusionFix from gta4-rtx 1.8.0. Let IV6 win conflicts for d3d9.dll and the .trex files.
+
+BY HAND
+  Do steps 1 and 2 from above first. For RTX, set up gta4-rtx 1.8.0 as described above before you copy anything.
+  1. Copy everything inside "payload" into the folder of GTAIV.exe.
+  2. Copy everything inside "standard" OR "rtx" over it. Never both.
+     For RTX, merge the .trex folders and let IV6 replace matching files.
+  3. Leave "settings", "fomod" and "source" in the ZIP. You change everything later in the game's options (hold V).
+
+COMING FROM 1.4 OR OLDER
+  Use this full package, there is no small update. Your garages, skills and bank come along.
+  Savings: every save now has its own bank. Every save you already have starts with its character's old balance.
+  Want one bank for all saves of a character, like before? Set SharedBank = 1 in scripts\VIBank.ini.
+
+WINTER ON AND OFF
+  In the game: hold V (pad: hold Back), OPTIONS, page "Winter and Christmas". SWITCHES.txt lists every switch.
+  "Everything off" stops all of it. The deep snow goes at once. The flat snow on the streets, the bare trees, the ice rink
+  and the holiday adverts go the next time you start the game, and come back the same way.
+  One memory setting stays on. To go back to GTA IV's own size, set GeneralHeap=100 in VIWinter\VIWinter.ini.
+  Before you install an update of Project IV6: switch winter on, start the game once, then close it.
+
+MEMORY, RTX VERSION
+  RTX Remix needs a lot of memory, and more the longer you play. 32 GB of RAM are recommended. With 16 GB, let Windows
+  manage the page file itself (System > About > Advanced system settings > Performance > Advanced > Virtual memory) and keep
+  40 GB free on that drive. Close browsers and other games. Restart the game after about an hour of play.
+
+IF IT DOES NOT START
+  If a message of Project IV6 comes up, it says what is missing.
+  Standard version: no d3d9.dll is needed beside GTAIV.exe. Take away one from ENB, ReShade or DXVK.
+  RTX version: the d3d9.dll beside GTAIV.exe is ours and must stay. Do not replace it with another one.
+  Still stuck? Send IV6_Logs\IV6_Report.txt (next to GTAIV.exe, or in %LOCALAPPDATA%\IV6_Logs) in the Bugs tab and say what
+  you were doing. Have a look inside before you share it.
