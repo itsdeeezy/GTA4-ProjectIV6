@@ -1,6 +1,6 @@
 # GTA 4 - Project IV6
 
-**[Download the Windows launcher](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/download/v1.5.0/IV6-Launcher-1.0.0.exe)** · **[Get the full mod on Nexus](https://www.nexusmods.com/gta4/mods/1898?tab=files)** · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
+**[Download the Windows launcher](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/download/v1.5.0/IV6-Launcher-1.0.0.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
 
 Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.5 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
 
@@ -10,12 +10,12 @@ The HUD is a modified version of [GTA VI-Inspired HUD by Geckomacabre](https://g
 
 ## Install Project IV6 1.5
 
-You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or Rockstar, 64-bit Windows 10 or 11, WebView2 Runtime and about 8 GB free on the game drive in addition to the download. The launcher and mod download do not include GTA IV.
+You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or Rockstar, 64-bit Windows 10 or 11, WebView2 Runtime and about 8 GB free on the game drive in addition to the 5.75 GB download. The launcher and mod download do not include GTA IV.
 
-1. **Get both downloads above.** Save the launcher EXE and the full Project IV6 1.5 ZIP from Nexus. Leave the ZIP intact. The GitHub source archive is for developers.
-2. **Prepare your game.** Close GTA IV. Back up your saves and the entire `scripts` folder, including bank and garage data. Remove or disable older IV6 installations and standalone versions of its modules. Leave save slots 10–12 free if you use Character Switch.
-3. **Open the launcher.** Check the detected game folder or select the one containing `GTAIV.exe`. Choose your Nexus ZIP. The launcher checks the archive against the published package.
-4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Pick **Custom** to choose the map, phone, driving, activities and other features. The launcher follows the same configuration rules as the Nexus installer.
+1. **Download just the launcher EXE above.** It fetches the full mod from GitHub for you. The source archives are for developers.
+2. **Prepare your game.** Close GTA IV. Back up your saves and the entire `scripts` folder, including bank and garage data. Also back up the [virtual settings folder](#mod-settings) if present. Remove or disable older IV6 installations and standalone versions of its modules. Leave save slots 10–12 free if you use Character Switch.
+3. **Open the launcher.** Check the detected game folder or select the one containing `GTAIV.exe`. Choose your features before downloading, or get Project IV6 from Game setup. The launcher joins the three parts and verifies the complete ZIP. To pause and resume, leave the partial download in place and choose the same ZIP name in the same folder when you restart the download. If you already have the original full 1.5 ZIP, select it to skip the download.
+4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Pick **Custom** to choose the map, phone, driving, activities and other features. The launcher uses the feature rules from the 1.5 FOMOD installer.
 5. **Install and play.** Hold **V** on the keyboard or **Back** on a controller to open the in-game menu. Visit **Options → Winter and Christmas** to adjust snow and decorations.
 
 | Graphics | What to prepare |
@@ -24,30 +24,68 @@ You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or 
 | RTX Remix | An NVIDIA RTX GPU, driver 616.92 or newer and [gta4-rtx 1.8.0](https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0) installed first. Keep its FusionFix. Back up `d3d9.dll` and `.trex` before installing IV6. See the [RTX instructions](docs/INSTALL.txt) for memory requirements and setup. |
 
 <details>
-<summary>Check the original Nexus ZIP manually</summary>
+<summary>Manual download and verification</summary>
 
-SHA-256 of the full 1.5 package
+If you prefer to assemble the ZIP yourself, download all three parts from the [1.5 package files](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0) into one folder. Keep their original names. Open Command Prompt (`cmd.exe`) in that folder and run this once with enough space for a second copy.
+
+```bat
+copy /b IV6-1.5.zip.001+IV6-1.5.zip.002+IV6-1.5.zip.003 IV6-1.5.zip
+```
+
+The first two parts are each 2,000,000,000 bytes. The last is 1,749,538,941 bytes. The assembled ZIP is 5,749,538,941 bytes. Verify its SHA-256 in PowerShell.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.5.zip'
+```
+
+Expected SHA-256
 
 ```text
 1ae404ee417b48fd41c63bd4f1b02f371d559789cadd4f8ca3a8ad007afeaa95
 ```
 
-Use `Get-FileHash -Algorithm SHA256 -LiteralPath '.\Project IV6 1.5.zip'` in PowerShell, adjusting the filename if Nexus added a suffix. If the value differs, check the version and download the original archive again.
+If the hash matches, choose `IV6-1.5.zip` in the launcher. If it differs, check the filenames and download the parts again before installing.
 
 </details>
 
+## Mod settings
+
+After installing with the launcher, close GTA IV and open **Mod settings**. Search for a setting such as **Footprints** or **Weighted driving camera**, or filter by group to see related switches. Change a switch and start the game again to try it.
+
+The launcher lists the settings available for your installed features and graphics mode. Across both profiles it supports 207 distinct switches, with up to **197 on Standard** or **204 on RTX Remix**. Before each edit it saves a copy of the affected settings file in `IV6-settings-backups` inside the game folder.
+
+> **Protect your progress.** If Windows blocks writes to the game folder, IV6 can keep the active copies of your settings, bank, garage, trunk and phone photos in `%LOCALAPPDATA%\ProjectIV6\VirtualStore`. Paste that path into File Explorer and back up the entire folder if it exists. **Never delete it**, even when reinstalling IV6 or changing profiles.
+
 ## Updates and recovery
 
-- **Updates** — The launcher checks GitHub for stable releases and skips previews. You choose when to download a verified launcher update. Close the current launcher before opening the new EXE from Downloads. Mod files come from Nexus.
-- **Change features or remove IV6** — If winter is off, turn it back on, start the game once and close it. Use the launcher's restore option for installs it manages. Check `IV6-preserved` in the game folder for changed files, then reinstall with the new choices. For a mod manager installation, use that manager to remove it.
+- **Updates** — The launcher checks GitHub for stable releases and skips previews. You choose when to download a verified launcher update. Close the current launcher before opening the new EXE from Downloads. Both launcher and mod downloads come from GitHub.
+- **Change features or remove IV6** — If winter is off, turn it back on, start the game once and close it. Use the launcher's restore option for installs it manages. Check `IV6-preserved-<timestamp>` in the game folder for changed files, then reinstall with the new choices. For a mod manager installation, use that manager to remove it.
 - **Wrong game version** — Back up other mods before verifying game files. Use the launcher to request Steam verification or open Rockstar Games Launcher and select **Settings → My installed games → GTA IV → Verify integrity**. Store repair can replace modified files. It restores the build offered by the store, which may differ from 1.2.0.59. Recheck the version before installing.
 - **Crash or missing feature** — Read the [known issues](docs/KNOWN_FAULTS.txt) and [installation notes](docs/INSTALL.txt). If the problem persists, [report it](https://github.com/itsdeeezy/GTA-4-Project-IV6/issues/new/choose). Check reports for personal information before sharing.
+
+The text guides in [docs](docs/) are the original files shipped with 1.5. Follow the steps above for the GitHub launcher.
 
 [Controls](docs/Controls.txt) · [Winter guide](docs/Winter%20Guide.md) · [Winter switches](docs/SWITCHES.txt) · [All features](docs/README.txt)
 
 ## Help build IV6
 
-The [contributor guide](CONTRIBUTING.md) covers the Rust launcher, 33 managed gameplay modules and native reference code. You can also help by checking a specific installation profile, documenting a reproducible bug or improving a confusing instruction.
+Start with the [contributor guide](CONTRIBUTING.md) and [open issues](https://github.com/itsdeeezy/GTA-4-Project-IV6/issues). To try a launcher change, run `cargo test --locked` in `launcher`. For a gameplay change, choose a module below and include the game build, graphics mode and steps you tested in your pull request.
+
+| Component | What it covers | Build or reference |
+| --- | --- | --- |
+| [Launcher](launcher/) | Rust interface, downloads, installation and settings | [Windows build](CONTRIBUTING.md#build-the-windows-launcher) |
+| [Gameplay scripts](scripts/) | 33 C# modules for gameplay, vehicles, the phone and winter | [Managed build](CONTRIBUTING.md#build-the-33-managed-modules) |
+| [Native plugins](native/) | Five x86 plugins, including the minimap and character switching | [Native build](native/README.md) |
+| [IV6 Fix](components/iv6fix/) | Modified FusionFix for Standard graphics | [Build instructions](components/iv6fix/README.md) |
+| [Render64](components/render64/) | Standard graphics bridge and 64-bit renderer | [Source overlay and build](components/render64/README.md) |
+| [RTX Remix](components/remix/) | Runtime and bridge patches for RTX graphics | [Patch and build guide](components/remix/README.md) |
+| [Hooks and storage](components/hooks/) | Script hooks and redirected settings writes | [IV6Store source](components/hooks/store/IV6Store.cpp) |
+
+If you need the full ZIP for a build, the launcher downloads the [1.5 data package](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0). The [v1.5.0 release](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/v1.5.0) carries the Windows launcher.
+
+## Source and licensing
+
+The Rust launcher and original code owned exclusively by itsdeeezy are available under the [MIT License](LICENSE). You may use that code commercially with the copyright and license notices intact. See [licensing by component](LICENSING.md) for the limits on adaptations, third-party code, art and recordings. The source tree and reusable mod package are separate so players only need to download the launcher manually.
 
 ## Credits and permissions
 

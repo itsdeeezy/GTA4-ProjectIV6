@@ -1,0 +1,25 @@
+#include <winresrc.h>
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Project IV6"
+      VALUE "FileDescription", "Lets ScriptHook 0.5.1 work in GTA IV: The Complete Edition"
+      VALUE "FileVersion", "0.1.0.0"
+      VALUE "InternalName", "IV6ScriptHook"
+      VALUE "OriginalFilename", "0_IV6ScriptHook.asi"
+      VALUE "ProductName", "Project IV6"
+      VALUE "ProductVersion", "0.1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

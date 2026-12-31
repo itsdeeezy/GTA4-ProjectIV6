@@ -1,0 +1,2498 @@
+diff --git a/scripts-common/compile_shaders.py b/scripts-common/compile_shaders.py
+index 945eba452982e9559636b35f937a1ae7a3a76c33..5a625eb63e4c798ab3559e42034b4ce4486856dd 100644
+--- a/scripts-common/compile_shaders.py
++++ b/scripts-common/compile_shaders.py
+@@ -635,7 +635,7 @@ for root, dirs, files in os.walk(args.input):
+ 
+ if len(tasks):
+     threads = []
+-    threadCount = multiprocessing.cpu_count() if args.parallel else 1
++    threadCount = min(multiprocessing.cpu_count(), int(os.environ.get('SHADER_JOBS', '64'))) if args.parallel else 1  # IV6: a game may be running, each compiler takes several hundred MB
+     for i in range(threadCount):
+         thread = threading.Thread(target = runTasks, args = (tasks,))
+         thread.start()
+diff --git a/src/dxvk/dxvk_buffer.cpp b/src/dxvk/dxvk_buffer.cpp
+index 644d92caff6195c2926729308faa758c794d735d..ec49a07bd033d53191a13c2f6bfc220ba124c62c 100644
+--- a/src/dxvk/dxvk_buffer.cpp
++++ b/src/dxvk/dxvk_buffer.cpp
+@@ -26,8 +26,32 @@
+ 
+ #include <algorithm>
+ #include <numeric>
++#include <mutex>
++#include <string>
++#include <unordered_map>
++#include <vector>
++
++#include "../util/util_string.h"
+ 
+ namespace dxvk {
++  // Main memory in ray buffers by debug name, for the [Memory] line (rtx_context.cpp).
++  namespace {
++    struct HostName { uint64_t bytes = 0; uint32_t count = 0; };
++    std::mutex s_hostLock;
++    std::unordered_map<std::string, HostName>& hostNames() { static auto* m = new std::unordered_map<std::string, HostName>(); return *m; }
++    std::unordered_map<const DxvkBuffer*, std::pair<HostName*, uint64_t>>& hostBuffers() { static auto* m = new std::unordered_map<const DxvkBuffer*, std::pair<HostName*, uint64_t>>(); return *m; }
++  }
++
++  std::string forkHostRayBuffers() {
++    std::lock_guard<std::mutex> lock(s_hostLock);
++    std::vector<std::pair<std::string, HostName>> all(hostNames().begin(), hostNames().end());
++    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
++    std::string line;
++    for (size_t i = 0; i < all.size() && i < 5; i++) {
++      line += str::format(i ? ", " : "", all[i].first, " ", all[i].second.bytes >> 20, " in ", all[i].second.count);
++    }
++    return line;
++  }
+   
+   DxvkBuffer::DxvkBuffer(
+           DxvkDevice*           device,
+@@ -70,6 +94,14 @@ namespace dxvk {
+     m_physSlice = slice;
+     m_lazyAlloc = m_physSliceCount > 1;
+ 
++    if (category == DxvkMemoryStats::Category::RTXBuffer && (memFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
++      std::lock_guard<std::mutex> lock(s_hostLock);
++      HostName& entry = hostNames()[name ? name : "no name"];
++      entry.bytes += m_physSliceStride * m_physSliceCount;
++      entry.count++;
++      hostBuffers()[this] = { &entry, m_physSliceStride * m_physSliceCount };
++    }
++
+     // NV-DXVK start: Implement memory profiler
+     m_tracker.finalize(m_physSliceStride, (m_buffer.memory.propertyFlags() & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0, (m_buffer.memory.propertyFlags() != memFlags));
+ 
+@@ -95,6 +127,16 @@ namespace dxvk {
+     }
+     // NV-DXVK end
+ 
++    if (m_category == DxvkMemoryStats::Category::RTXBuffer && (m_memFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
++      std::lock_guard<std::mutex> lock(s_hostLock);
++      const auto found = hostBuffers().find(this);
++      if (found != hostBuffers().end()) {
++        found->second.first->bytes -= found->second.second;
++        found->second.first->count--;
++        hostBuffers().erase(found);
++      }
++    }
++
+     const auto& vkd = m_device->vkd();
+ 
+     for (const auto& buffer : m_buffers)
+diff --git a/src/dxvk/dxvk_memory_tracker.cpp b/src/dxvk/dxvk_memory_tracker.cpp
+index 8e7b5ca3ca3975184c3cd571ddbb3efa956be83d..6cbfd64b216ba344100be56e710da76b86e26f5a 100644
+--- a/src/dxvk/dxvk_memory_tracker.cpp
++++ b/src/dxvk/dxvk_memory_tracker.cpp
+@@ -1,5 +1,11 @@
+ #pragma once
+ #include "dxvk_memory_tracker.h"
++#include <algorithm>
++#include <string>
++#include <unordered_map>
++#include <vector>
++#include "../util/log/log.h"
++#include "../util/util_string.h"
+ #include "rtx_render/rtx_imgui.h"
+ #include "rtx_render/rtx_option.h"
+ #include "imgui/imgui.h"
+@@ -74,6 +80,32 @@ namespace dxvk {
+ 
+   void GpuMemoryTracker::onFrameEnd() {
+     std::lock_guard<mutex> lock(s_mutex);
++    // NV-DXVK start: test builds, the largest groups by name every 10 seconds. Only with rtx.profiler.memory.enable from the start.
++    if (MemoryTrackerSettings::enable()) {
++      static uint64_t next = 0;
++      const uint64_t now = GetTickCount64();
++      if (now >= next) {
++        next = now + 10000;
++        struct Group { size_t size = 0, count = 0; };
++        std::unordered_map<std::string, Group> groups[2];
++        for (const GpuMemoryTracker* tracker : s_tracker) {
++          Group& g = groups[tracker->m_stats.isDeviceResident ? 0 : 1][tracker->m_stats.getName()];
++          g.size += tracker->m_stats.size;
++          g.count++;
++        }
++        std::string line = "[Memory names]";
++        for (int k = 0; k < 2; k++) {
++          std::vector<std::pair<std::string, Group>> sorted(groups[k].begin(), groups[k].end());
++          std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second.size > b.second.size; });
++          line += k ? " | main memory:" : " card:";
++          for (size_t i = 0; i < sorted.size() && i < 12; i++) {
++            line += str::format(i ? ", " : " ", sorted[i].first, " ", sorted[i].second.size >> 20, " MB in ", sorted[i].second.count);
++          }
++        }
++        Logger::info(line);
++      }
++    }
++    // NV-DXVK end
+     if (MemoryTrackerSettings::includeWholeFrame()) {
+       // Clear this frame of allocations so we dont mistakenly leak trackers
+       s_allocsReleasedInFrame.clear();
+diff --git a/src/dxvk/rtx_render/rtx_accel_manager.cpp b/src/dxvk/rtx_render/rtx_accel_manager.cpp
+index f525ea6a3740ff0939d1e7af79cdd6a5242d71ea..08926864377999b5481260bff26454d14eda0e79 100644
+--- a/src/dxvk/rtx_render/rtx_accel_manager.cpp
++++ b/src/dxvk/rtx_render/rtx_accel_manager.cpp
+@@ -20,8 +20,10 @@
+ * DEALINGS IN THE SOFTWARE.
+ */
+ #include <algorithm>
++#include "rtx_fork_perf.h"
+ #include <assert.h>
+ #include <cstring>
++#include <cmath>
+ #include <mutex>
+ #include <vector>
+ 
+@@ -64,6 +66,12 @@ namespace dxvk {
+     , m_scratchAlignment(device->properties().khrDeviceAccelerationStructureProperties.minAccelerationStructureScratchOffsetAlignment) {
+   }
+ 
++  // NV-DXVK start: card time of the parts of the scene preparation, only recorded while rtx.profile.gpuStages is on
++  static void stage(const Rc<DxvkContext>& ctx, const char* label) {
++    static_cast<RtxContext*>(ctx.ptr())->recordGpuStageTiming(label);
++  }
++  // NV-DXVK end
++
+   void AccelManager::clear() {
+     m_gpuCrashRecorder.clear();
+     m_blasPool.clear();
+@@ -88,13 +96,18 @@ namespace dxvk {
+   }
+ 
+   void AccelManager::removeInstanceFromBucketCache(RtInstance* instance) {
+-    if (m_instanceBucketIndex.erase(instance) == 0) {
++    // NV-DXVK start: only the bucket that held it has to be rebuilt. Dropping the whole cache here meant that in a game where
++    // something disappears every frame (particles, traffic) every merged BLAS was rebuilt every frame.
++    const auto found = m_instanceBucketIndex.find(instance);
++    if (found == m_instanceBucketIndex.end()) {
+       return;
+     }
+-
+-    m_cachedBuckets.clear();
+-    m_instanceBucketIndex.clear();
++    if (found->second < m_cachedBuckets.size()) {
++      m_cachedBuckets[found->second].stale = true;
++    }
++    m_instanceBucketIndex.erase(found);
+     m_lastProcessedGeneration = UINT64_MAX;
++    // NV-DXVK end
+   }
+ 
+   void AccelManager::garbageCollection() {
+@@ -435,6 +448,13 @@ namespace dxvk {
+     execBarriers.recordCommands(cb);
+   }
+ 
++  // NV-DXVK start: how merged geometry is grouped
++  static constexpr uint32_t kSettleFrames = 20;   // frames without a change before a mesh counts as standing still
++  static constexpr float    kBucketCell = 48.f;   // size of one neighbourhood, world units
++  static constexpr size_t   kFullBucket = 160;    // meshes per bucket
++  static constexpr size_t   kSmallBucket = 24;    // two buckets of one place below this size are joined
++  // NV-DXVK end
++
+   void AccelManager::mergeInstancesIntoBlas(Rc<DxvkContext> ctx, 
+                                             DxvkBarrierSet& execBarriers, 
+                                             const std::vector<TextureRef>& textures,
+@@ -457,7 +477,9 @@ namespace dxvk {
+       const uint64_t currentGeneration = instanceManager.getSceneGeneration();
+       const bool sceneUnchanged = (currentGeneration == m_lastProcessedGeneration);
+ 
++      fork_perf::counts[fork_perf::Instances] += instances.size();
+       if (sceneUnchanged && !m_ommBindPending && !m_reorderedSurfaces.empty()) {
++        fork_perf::counts[fork_perf::Unchanged]++;
+         m_sceneUnchangedThisFrame = true;
+         // Touch pooled (merged) BLAS
+         for (auto& blas : m_blasPool) {
+@@ -512,6 +534,7 @@ namespace dxvk {
+     // each cached bucket.  A bucket is dirty if any of its instances was removed,
+     // had a transform / material / geometry change, or if the BlasEntry was updated
+     // this frame.  Otherwise the bucket is clean and can be fully restored from cache.
++    fork_perf::Timer perfPart(fork_perf::MergeScan);
+     const bool hasValidBucketCache = !m_cachedBuckets.empty();
+     std::vector<bool> bucketDirty;
+     bool anyBucketDirty = false;
+@@ -534,7 +557,8 @@ namespace dxvk {
+         for (uint32_t bi = 0; bi < m_cachedBuckets.size(); ++bi) {
+           const auto& cachedBucket = m_cachedBuckets[bi];
+ 
+-          if (cachedBucket.instances.size() != cachedBucket.instanceCacheIdentities.size()) {
++          if (cachedBucket.stale || !cachedBucket.assignedBlas.ptr() ||
++              cachedBucket.instances.size() != cachedBucket.instanceCacheIdentities.size()) {
+             bucketDirty[bi] = true;
+             anyBucketDirty = true;
+             continue;
+@@ -569,7 +593,7 @@ namespace dxvk {
+               inst->usesUnorderedApproximations() != cachedBucket.isUnordered ||
+               inst->isSubsurface() != cachedBucket.hasSssInstances;
+ 
+-            if (inst->isBlasDirty() ||
++            if (inst->isBlasDirty() || inst->isHidden() || inst->isMarkedForGC() ||
+                 inst->getBlas()->frameLastUpdated == currentFrame ||
+                 bucketKeyChanged) {
+               bucketDirty[bi] = true;
+@@ -578,6 +602,23 @@ namespace dxvk {
+             }
+           }
+         }
++
++        // NV-DXVK start: small leftovers of the same place are put together again, so buckets do not splinter over time
++        static std::unordered_map<BlasBucketKey, uint32_t, BlasBucketKeyHash> s_small;
++        s_small.clear();
++        for (uint32_t bi = 0; bi < m_cachedBuckets.size(); ++bi) {
++          if (bucketDirty[bi] || m_cachedBuckets[bi].instances.size() > kSmallBucket) {
++            continue;
++          }
++          const auto added = s_small.emplace(m_cachedBuckets[bi].key, bi);
++          if (!added.second) {
++            bucketDirty[bi] = true;
++            bucketDirty[added.first->second] = true;
++            added.first->second = bi;
++            anyBucketDirty = true;
++          }
++        }
++        // NV-DXVK end
+       }
+     } else {
+       // With no cached buckets, every bucket is built from scratch below, so
+@@ -585,6 +626,7 @@ namespace dxvk {
+       m_ommBindPending = false;
+     }
+ 
++    perfPart.next(fork_perf::MergeLoop); fork_perf::counts[fork_perf::Buckets] += m_cachedBuckets.size(); for (const bool d : bucketDirty) fork_perf::counts[fork_perf::DirtyBuckets] += d;
+     // Allocate the transform buffer
+     DxvkBufferCreateInfo info;
+     info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+@@ -792,10 +834,23 @@ namespace dxvk {
+         bucketKey.instanceFlags = instance->getVkInstance().flags;
+         bucketKey.usesUnorderedApproximations = instance->usesUnorderedApproximations();
+         bucketKey.isSubsurface = instance->isSubsurface();
++        // NV-DXVK start: what changed lately shares one bucket that is rebuilt every frame; what stands still is grouped by place,
++        // so one change only rebuilds its own neighbourhood
++        if (instance->isBlasDirty() || blasGeometryChanged) {
++          instance->lastChangedFrame = currentFrame;
++        }
++        if (currentFrame - instance->lastChangedFrame < kSettleFrames) {
++          bucketKey.group = 1;
++        } else {
++          const auto& m = instance->getVkInstance().transform.matrix;
++          const int32_t cx = int32_t(std::floor(m[0][3] * (1.f / kBucketCell))), cy = int32_t(std::floor(m[1][3] * (1.f / kBucketCell)));
++          bucketKey.group = 2u + ((uint32_t(cx) & 0x3fffu) << 15) + ((uint32_t(cy) & 0x3fffu) << 1);
++        }
++        // NV-DXVK end
+ 
+         bool merged = false;
+         auto bucketIt = bucketMap.find(bucketKey);
+-        if (bucketIt != bucketMap.end()) {
++        if (bucketIt != bucketMap.end() && (bucketKey.group == 1 || bucketIt->second->originalInstances.size() < kFullBucket)) {
+           merged = bucketIt->second->tryAddInstance(instance);
+         }
+ 
+@@ -803,6 +858,7 @@ namespace dxvk {
+         if (!merged) {
+           auto newBucket = std::make_unique<BlasBucket>();
+           merged = newBucket->tryAddInstance(instance);
++          newBucket->group = bucketKey.group;
+           assert(merged);
+ 
+           bucketMap[bucketKey] = newBucket.get();
+@@ -814,6 +870,7 @@ namespace dxvk {
+       }
+     }
+ 
++    perfPart.next(fork_perf::MergeDynamic); fork_perf::counts[fork_perf::DynamicBlas] += m_uniqueDynamicBlasCount;
+     // Build/Update the dynamic BLAS
+     for (uint32_t uniqueBlasIdx = 0; uniqueBlasIdx < m_uniqueDynamicBlasCount; ++uniqueBlasIdx) {
+       const UniqueBlasInstances& uniqueBlasEntry = m_uniqueDynamicBlas[uniqueBlasIdx];
+@@ -824,7 +881,10 @@ namespace dxvk {
+       assert(blasEntry->buildGeometries.size() == 1); // dynamic BLAS should always have this
+       assert(blasEntry->buildRanges.size() == 1); // dynamic BLAS should always have this
+ 
+-      bool forceRebuild = false;
++      // Cached geometry can outlive its OMM manager or switch from a single draw to shared instances.
++      blasEntry->buildGeometries[0].geometry.triangles.pNext = nullptr;
++      // Only merged builds bake a transform. Dynamic instances carry theirs in the TLAS.
++      blasEntry->buildGeometries[0].geometry.triangles.transformData.deviceAddress = 0;
+       XXH64_hash_t boundOpacityMicromapHash = kEmptyHash;
+       if (opacityMicromapManager) {
+         // Check validity of a built BLAS, only if:
+@@ -848,20 +908,7 @@ namespace dxvk {
+           // Note: since opacity micromaps for this frame are scheduled later 
+           //       this will only pickup Opacity Micromaps built in previous frames
+           boundOpacityMicromapHash = opacityMicromapManager->tryBindOpacityMicromap(ctx, *exemplarInstance, 0, blasEntry->buildGeometries[0], instanceManager);
+-
+-          if (blasEntry->dynamicBlas.ptr()) {
+-            // A previously built BLAS needs to be rebuild if a corresponding Opacity Micromap availability has changed
+-            forceRebuild = boundOpacityMicromapHash != blasEntry->dynamicBlas->opacityMicromapSourceHash;
+-          }
+-        } else if (blasEntry->dynamicBlas.ptr() && blasEntry->dynamicBlas->opacityMicromapSourceHash != kEmptyHash) {
+-          // If we had a OMM bound at some point, but now that OMM is invalid, force a rebuild
+-          forceRebuild = true;
+-          // Clear stale OMM binding from cached geometry data
+-          blasEntry->buildGeometries[0].geometry.triangles.pNext = nullptr;
+         }
+-      } else {
+-        // No OMM manager — clear any stale OMM binding from cached geometry data
+-        blasEntry->buildGeometries[0].geometry.triangles.pNext = nullptr;
+       }
+ 
+       VkAccelerationStructureBuildGeometryInfoKHR buildInfo {};
+@@ -879,6 +926,7 @@ namespace dxvk {
+       // Try to reuse our dynamic BLAS if it exists
+       Rc<PooledBlas>& selectedBlas = blasEntry->dynamicBlas;
+ 
++      const bool forceRebuild = selectedBlas.ptr() && boundOpacityMicromapHash != selectedBlas->opacityMicromapSourceHash;
+       bool build = forceRebuild || !selectedBlas.ptr() || selectedBlas->accelStructure->info().size != sizeInfo.accelerationStructureSize;
+ 
+       // Validate that the selected blas is compatible with the current build info for update purposes
+@@ -949,6 +997,7 @@ namespace dxvk {
+       trackBlasBuildResources(ctx, execBarriers, blasEntry);
+     }
+ 
++    perfPart.next(fork_perf::MergeBuckets); fork_perf::counts[fork_perf::Built] += blasToBuild.size();
+     // Copy the instance transform data to the device (only needed on full rebuild path;
+     // dynamics-only path doesn't populate instanceTransforms for merged instances)
+     if (instanceTransforms.size() > 0) {
+@@ -1099,6 +1148,13 @@ namespace dxvk {
+         }
+         cached.surfaces = bucket->originalInstances;
+         cached.indexOffsets = bucket->indexOffsets;
++        cached.key.instanceShaderBindingTableRecordOffset = bucket->instanceShaderBindingTableRecordOffset;
++        cached.key.customIndexFlags = bucket->customIndexFlags;
++        cached.key.instanceFlags = bucket->instanceFlags;
++        cached.key.group = bucket->group;
++        cached.key.instanceMask = bucket->instanceMask;
++        cached.key.usesUnorderedApproximations = bucket->usesUnorderedApproximations;
++        cached.key.isSubsurface = bucket->hasSssInstances;
+         cached.isUnordered = bucket->usesUnorderedApproximations;
+         cached.hasSssInstances = bucket->hasSssInstances;
+ 
+@@ -1794,6 +1850,7 @@ namespace dxvk {
+     ScopedGpuProfileZone(ctx, "buildBLAS");
+     // Upload surfaces before opacity micromap generation which reads the surface data on the GPU
+     uploadSurfaceData(ctx);
++    stage(ctx, "BeforeOpacityMaps");
+ 
+     // Clear any stale OMM bindings from cached geometry data.  This must happen
+     // unconditionally because buildGeometries are cached across frames and the
+@@ -1808,6 +1865,13 @@ namespace dxvk {
+     // Build and bind opacity micromaps
+     if (opacityMicromapManager && opacityMicromapManager->isActive()) {
+       opacityMicromapManager->buildOpacityMicromaps(ctx, textures, cameraManager.getLastCameraCutFrameId());
++      stage(ctx, "OpacityMaps");
++      { // the state of the opacity maps every 600 frames
++        static uint32_t s_count = 0;
++        if (s_count++ % 600 == 0) {
++          opacityMicromapManager->logStatistics();
++        }
++      }
+ 
+       // Bind opacity micromaps
+       for (auto& blasBucket : blasBuckets) {
+@@ -1859,6 +1923,7 @@ namespace dxvk {
+         m_transformBuffer != nullptr ? m_transformBuffer->getDeviceAddress() : 0,
+         instanceTransforms);
+       ctx->vkCmdBuildAccelerationStructuresKHR(blasToBuild.size(), blasToBuild.data(), blasRangesToBuild.data());
++      stage(ctx, "MeshStructures");
+ 
+       execBarriers.accessBuffer(
+        m_scratchBuffer->getSliceHandle(),
+@@ -1916,6 +1981,7 @@ namespace dxvk {
+       VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+       VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+ 
++    stage(ctx, "SceneStructure");
+     // Release the scratch memory so it can be reused by rest of the frame.
+     m_scratchBuffer = nullptr;
+ 
+diff --git a/src/dxvk/rtx_render/rtx_accel_manager.h b/src/dxvk/rtx_render/rtx_accel_manager.h
+index 04292fcd3b67a6a96bc99cd9605777e6fcf372cb..bf88981beda976c052a0ff3df4bcc9ae00e1b2c8 100644
+--- a/src/dxvk/rtx_render/rtx_accel_manager.h
++++ b/src/dxvk/rtx_render/rtx_accel_manager.h
+@@ -59,6 +59,7 @@ class AccelManager : public CommonDeviceObject {
+     VkGeometryInstanceFlagsKHR instanceFlags = 0;
+     bool usesUnorderedApproximations = false;
+     uint32_t reorderedSurfacesOffset = UINT32_MAX;
++    uint32_t group = 0; // NV-DXVK: see BlasBucketKey
+     bool hasOmmInstances = false;
+     bool hasSssInstances = false;
+ 
+@@ -78,6 +79,7 @@ class AccelManager : public CommonDeviceObject {
+     uint32_t instanceShaderBindingTableRecordOffset = 0;
+     uint32_t customIndexFlags = 0;
+     VkGeometryInstanceFlagsKHR instanceFlags = 0;
++    uint32_t group = 0; // NV-DXVK: 1 = changed lately, otherwise the place in the world (see mergeInstancesIntoBlas)
+     uint8_t instanceMask = 0;
+     bool usesUnorderedApproximations = false;
+     bool isSubsurface = false;
+@@ -88,6 +90,7 @@ class AccelManager : public CommonDeviceObject {
+              instanceShaderBindingTableRecordOffset == other.instanceShaderBindingTableRecordOffset &&
+              customIndexFlags == other.customIndexFlags &&
+              instanceFlags == other.instanceFlags &&
++             group == other.group &&
+              usesUnorderedApproximations == other.usesUnorderedApproximations &&
+              isSubsurface == other.isSubsurface;
+     }
+@@ -99,6 +102,7 @@ class AccelManager : public CommonDeviceObject {
+           &BlasBucketKey::instanceShaderBindingTableRecordOffset,
+           &BlasBucketKey::customIndexFlags,
+           &BlasBucketKey::instanceFlags,
++          &BlasBucketKey::group,
+           &BlasBucketKey::instanceMask,
+           &BlasBucketKey::usesUnorderedApproximations,
+           &BlasBucketKey::isSubsurface,
+@@ -270,6 +274,8 @@ private:
+     // Which TLAS type(s) this bucket was emitted to
+     bool isUnordered = false;
+     bool hasSssInstances = false;
++    bool stale = false;      // NV-DXVK: one of its instances is gone
++    BlasBucketKey key {};    // NV-DXVK
+   };
+   std::vector<CachedBucketState> m_cachedBuckets;
+ 
+diff --git a/src/dxvk/rtx_render/rtx_asset_replacer.cpp b/src/dxvk/rtx_render/rtx_asset_replacer.cpp
+index e65ed641b00d7c8d3c3e2d97c6cbe92d9df7ede8..f71f11bd27f358e55d36ccd3023ff263c67658a4 100644
+--- a/src/dxvk/rtx_render/rtx_asset_replacer.cpp
++++ b/src/dxvk/rtx_render/rtx_asset_replacer.cpp
+@@ -240,6 +240,21 @@ void AssetReplacer::destroyExternalMaterial(remixapi_MaterialHandle handle) {
+   m_extMaterials.erase(handle);
+ }
+ 
++// API meshes still registered: bytes of their main memory buffers (render thread only), for the [Memory] line.
++uint64_t g_forkRegisteredMeshBytes = 0;
++uint32_t g_forkRegisteredMeshes = 0;
++static uint64_t meshBytes(const std::vector<RasterGeometry>& submeshes) {
++  uint64_t bytes = 0;
++  for (const RasterGeometry& g : submeshes) {
++    for (const RasterBuffer* b : { &g.positionBuffer, &g.indexBuffer, &g.blendWeightBuffer }) {
++      if (b->defined()) {
++        bytes += b->buffer()->info().size;
++      }
++    }
++  }
++  return bytes;
++}
++
+ void AssetReplacer::registerExternalMesh(remixapi_MeshHandle handle, std::vector<RasterGeometry>&& submeshes) {
+   if (m_extMeshes.count(handle) > 0) {
+     //Logger::info("Ignoring repeated mesh registration (handle=" + tostr(handle) + ") ");
+@@ -251,6 +266,8 @@ void AssetReplacer::registerExternalMesh(remixapi_MeshHandle handle, std::vector
+   for (auto& submesh : submeshes) {
+     submesh.externalMesh = handle;
+   }
++  g_forkRegisteredMeshBytes += meshBytes(submeshes);
++  g_forkRegisteredMeshes++;
+ 
+   m_extMeshes.emplace(handle, std::make_shared<std::vector<RasterGeometry>>(std::move(submeshes)));
+ }
+@@ -265,7 +282,12 @@ std::shared_ptr<const std::vector<RasterGeometry>> AssetReplacer::accessExternal
+ }
+ 
+ void AssetReplacer::destroyExternalMesh(remixapi_MeshHandle handle) {
+-  m_extMeshes.erase(handle);
++  const auto found = m_extMeshes.find(handle);
++  if (found != m_extMeshes.end()) {
++    g_forkRegisteredMeshBytes -= meshBytes(*found->second);
++    g_forkRegisteredMeshes--;
++    m_extMeshes.erase(found);
++  }
+ }
+ 
+ } // namespace dxvk
+diff --git a/src/dxvk/rtx_render/rtx_atmosphere.cpp b/src/dxvk/rtx_render/rtx_atmosphere.cpp
+index d3ae9fe986d7acc51a2ea1f9c563f85adf9c567c..4c6438fd3d0ada7abd3ccd267947cf33cfb040e7 100644
+--- a/src/dxvk/rtx_render/rtx_atmosphere.cpp
++++ b/src/dxvk/rtx_render/rtx_atmosphere.cpp
+@@ -85,6 +85,8 @@ static_assert(sizeof(AtmosphereArgs) % 16 == 0, "AtmosphereArgs must be a whole
+ #include <cmath>
+ #include <cstring>
+ #include <fstream>
++#include <filesystem>
++#include <cstring>
+ #include <chrono>
+ 
+ namespace dxvk {
+@@ -1130,13 +1132,28 @@ AtmosphereArgs RtxAtmosphere::getAtmosphereArgs() const {
+   // 2026-06-12, adaptive march sampling); CB layout unchanged.
+   args.cloudViewSamplesMax         = static_cast<float>(RtxAtmosphere::cloudViewSamplesMax());
+ 
+-  args.milkyWayEnabled               = RtxAtmosphere::milkyWayEnabled() ? 1.0f : 0.0f;
+-  args.milkyWayDensityBoost          = RtxAtmosphere::milkyWayDensityBoost();
+-  args.milkyWayBackgroundBrightness  = RtxAtmosphere::milkyWayBackgroundBrightness();
+-  args.milkyWayBackgroundColor       = RtxAtmosphere::milkyWayBackgroundColor();
+-  args.milkyWayDustAmount            = RtxAtmosphere::milkyWayDustAmount();
+-  args.milkyWayCoreColor             = RtxAtmosphere::milkyWayCoreColor();
+-  args.milkyWayDustColor             = RtxAtmosphere::milkyWayDustColor();
++  // Fork (GTA IV night sky, 2026-11-13): the procedural band these fields once drove is gone, so the slots carry
++  // the Milky Way image and the city light dome instead (CB layout unchanged):
++  //   milkyWayEnabled              1 = image loaded and on
++  //   milkyWayDensityBoost         first star-entry index of the image texels (exact in float below 2^24)
++  //   milkyWayBackgroundBrightness image gain
++  //   milkyWayDustAmount           image width (height = width / 2)
++  //   milkyWayBackgroundColor      light dome at the horizon (dark-sky multiples x tint)
++  //   milkyWayCoreColor            light dome at the zenith
++  //   milkyWayDustColor.x          horizon falloff (radians)
++  {
++    const bool mw = RtxAtmosphere::milkyWayEnabled() && m_milkyWayBase != 0u;
++    args.milkyWayEnabled              = mw ? 1.0f : 0.0f;
++    args.milkyWayDensityBoost         = float(m_milkyWayBase);
++    args.milkyWayBackgroundBrightness = mw ? std::max(RtxAtmosphere::milkyWayImageBrightness(), 0.0f) : 0.0f;
++    args.milkyWayDustAmount           = float(m_milkyWayWidth);
++    const Vector3 tint = RtxAtmosphere::lightPollutionColor();
++    const float hz = std::max(RtxAtmosphere::lightPollutionHorizon(), 0.0f);
++    const float zn = std::max(RtxAtmosphere::lightPollutionZenith(), 0.0f);
++    args.milkyWayBackgroundColor      = vec3(tint.x * hz, tint.y * hz, tint.z * hz);
++    args.milkyWayCoreColor            = vec3(tint.x * zn, tint.y * zn, tint.z * zn);
++    args.milkyWayDustColor            = vec3(std::max(RtxAtmosphere::lightPollutionFalloff(), 0.01f), 0.0f, 0.0f);
++  }
+   // The former padMilkyWay0/1/2 slots (nvdfStepScale / nvdfBodyErosionStrength
+   // / nubis3HFDetailStrength) are filled in the Nubis3 block below.
+ 
+@@ -4502,11 +4519,41 @@ void RtxAtmosphere::buildStarCatalogueBuffers(DxvkContext* ctx) {
+               | VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR;
+   info.access = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+ 
++  // Milky Way image (fork, GTA IV night sky 2026-11-13): rtx-remix/sky/milkyway.bin, appended after the stars so
++  // the sky shader reads it through the same binding. 4 texels per entry (dir.xyz + packed), see make_milkyway.py.
++  {
++    const std::filesystem::path mwPath =
++      std::filesystem::path(env::getExePath()).parent_path() / "rtx-remix" / "sky" / "milkyway.bin";
++    std::ifstream mwFile(mwPath, std::ios::binary);
++    char magic[4] = {};
++    uint32_t mwW = 0, mwH = 0;
++    if (mwFile && mwFile.read(magic, 4) && std::memcmp(magic, "MWY1", 4) == 0
++        && mwFile.read(reinterpret_cast<char*>(&mwW), 4) && mwFile.read(reinterpret_cast<char*>(&mwH), 4)
++        && mwW >= 64 && mwW <= 8192 && mwH == mwW / 2) {
++      std::vector<uint32_t> texels(size_t(mwW) * mwH);
++      if (mwFile.read(reinterpret_cast<char*>(texels.data()), texels.size() * 4)) {
++        m_milkyWayBase = uint32_t(entries.size());
++        m_milkyWayWidth = mwW;
++        m_milkyWayHeight = mwH;
++        for (size_t t = 0; t < texels.size(); t += 4) {
++          StarEntry e;
++          static_assert(sizeof(StarEntry) == 16, "Milky Way packing assumes a 16 byte StarEntry");
++          std::memcpy(&e, &texels[t], 16);
++          entries.push_back(e);
++        }
++        Logger::info(str::format("Milky Way image: ", mwW, "x", mwH, " at star entry ", m_milkyWayBase));
++      }
++    } else {
++      Logger::info(str::format("Milky Way image not loaded (", mwPath.string(), ")"));
++    }
++  }
++
+   info.size = sizeof(StarEntry) * entries.size();
+   m_starEntryBuffer = m_device->createBuffer(
+     info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, DxvkMemoryStats::Category::RTXBuffer,
+     "Atmosphere Star Entries");
+-  ctx->updateBuffer(m_starEntryBuffer, 0, info.size, entries.data());
++  // writeToBuffer: staged copy above 64 KB (vkCmdUpdateBuffer is limited to 65536 bytes)
++  ctx->writeToBuffer(m_starEntryBuffer, 0, info.size, entries.data());
+ 
+   info.size = sizeof(uint32_t) * offsets.size();
+   m_starCellOffsetBuffer = m_device->createBuffer(
+diff --git a/src/dxvk/rtx_render/rtx_atmosphere.h b/src/dxvk/rtx_render/rtx_atmosphere.h
+index ec30b4eb542a708b6f2de73d8a588e28337f8f54..4ed5e38243606b0f0a3b93b96f63231571f7786a 100644
+--- a/src/dxvk/rtx_render/rtx_atmosphere.h
++++ b/src/dxvk/rtx_render/rtx_atmosphere.h
+@@ -800,6 +800,19 @@ public:
+                "How strongly dust-lane patches darken the Milky Way glow. 0 = no dust (smooth "
+                "uniform band), 1 = full dust contrast. Default 0.6.");
+ 
++    RTX_OPTION("rtx.atmosphere", float, milkyWayImageBrightness, 1.0f,
++               "Gain on the Milky Way image (rtx-remix/sky/milkyway.bin, NASA SVS Deep Star Maps 2020: the diffuse galaxy, "
++               "nebulae and dust lanes without the catalogue stars). 1.0 = a dark-sky calibration: the band's brightest star "
++               "clouds ~4x the dark-sky airglow. Needs milkyWayEnabled.");
++    RTX_OPTION("rtx.atmosphere", Vector3, lightPollutionColor, Vector3(1.0f, 0.62f, 0.36f),
++               "Tint of the city light dome (sodium / mixed street lighting scattered by the air).");
++    RTX_OPTION("rtx.atmosphere", float, lightPollutionHorizon, 0.0f,
++               "City light dome at the horizon, in multiples of a dark sky (22 mag/arcsec^2). 0 = off. A big city's "
++               "horizon is 50-200x; zenith is set separately so stars and the Milky Way can stay visible overhead.");
++    RTX_OPTION("rtx.atmosphere", float, lightPollutionZenith, 0.0f,
++               "City light dome at the zenith, in multiples of a dark sky.");
++    RTX_OPTION("rtx.atmosphere", float, lightPollutionFalloff, 0.18f,
++               "Elevation (radians) over which the horizon glow falls to the zenith level (exponential scale).");
+     RTX_OPTION("rtx.atmosphere", float, starSizeMagnitudeScale, 0.8f,
+                "How much wider the brightest procedural stars are than the faintest, as a "
+                "multiple of the starPsfWidthPixels core radius. A real field shows magnitude "
+@@ -1782,6 +1795,11 @@ private:
+   Rc<DxvkBuffer> m_starEntryBuffer;
+   Rc<DxvkBuffer> m_starCellOffsetBuffer;
+   uint32_t m_starEntryCount = 0u;
++  // Milky Way background texels appended after the star entries (fork, GTA IV night sky 2026-11-13):
++  // first entry index, 4 texels per entry; 0 = not loaded.
++  uint32_t m_milkyWayBase = 0u;
++  uint32_t m_milkyWayWidth = 0u;
++  uint32_t m_milkyWayHeight = 0u;
+ 
+   Rc<DxvkBuffer> m_aerialPerspectiveLightBuffer;
+   Rc<DxvkBuffer> m_aerialPerspectiveLightClusterBuffer;
+diff --git a/src/dxvk/rtx_render/rtx_context.cpp b/src/dxvk/rtx_render/rtx_context.cpp
+index 2b43b36503c4de3d36c69d304c0e71f3cae6c1d8..6aebaddb2d34d8ffd1bd5c8201083db079df5b72 100644
+--- a/src/dxvk/rtx_render/rtx_context.cpp
++++ b/src/dxvk/rtx_render/rtx_context.cpp
+@@ -20,6 +20,7 @@
+ * DEALINGS IN THE SOFTWARE.
+ */
+ #include <cstring>
++#include "rtx_fork_perf.h"
+ #include <cmath>
+ #include <cassert>
+ #include <array>
+@@ -505,8 +506,51 @@ namespace dxvk {
+   }
+ #endif
+ 
++  std::string forkHostRayBuffers();
++  extern uint64_t g_forkRegisteredMeshBytes;
++  extern uint32_t g_forkRegisteredMeshes;
++  extern std::string g_forkEntryBuffers;
++
++  // Test builds: what the memory of this process is used for, one line per 10 s in remix-dxvk.log (MB). commit = the whole process, heap = its own small
++  // objects (scene files, tables), then each memory heap of the card: what the driver counts, what DXVK took from it and what of that is in use, by kind.
++  // "outside" = taken on that heap by others in this process (neural radiance cache, DLSS).
++  static void forkLogMemory(DxvkDevice* device, SceneManager& scene) {
++    static ULONGLONG s_next = 0;
++    const ULONGLONG t = GetTickCount64();
++    if (t < s_next) return;
++    s_next = t + 10000;
++    struct Counters { DWORD cb, faults; SIZE_T peakWs, ws, a, b, c, d, pagefile, peakPagefile, priv; } pc = {};
++    pc.cb = sizeof(pc);
++    using GetInfo = BOOL(WINAPI*)(HANDLE, Counters*, DWORD);
++    struct Summary { DWORD cb; SIZE_T allocated, committed, reserved, maxReserve; } hs = {};
++    hs.cb = sizeof(hs);
++    using GetSummary = BOOL(WINAPI*)(HANDLE, DWORD, Summary*);
++    const HMODULE k = GetModuleHandleA("kernel32.dll");
++    static const auto getInfo = (GetInfo) GetProcAddress(k, "K32GetProcessMemoryInfo");
++    static const auto getSummary = (GetSummary) GetProcAddress(k, "HeapSummary");
++    if (getInfo) getInfo(GetCurrentProcess(), &pc, sizeof(pc));
++    // walking a heap of 1 GB takes 150 ms and stops the picture: only on request
++    static const bool s_walkHeap = GetFileAttributesA("iv6_heap_walk.txt") != INVALID_FILE_ATTRIBUTES;
++    if (getSummary && s_walkHeap) getSummary(GetProcessHeap(), 0, &hs);
++    const auto mb = [](uint64_t v) { return uint32_t(v >> 20); };
++    std::string line = str::format("[Memory] commit ", mb(pc.priv), " in RAM ", mb(pc.ws), " heap ", mb(hs.allocated), "/", mb(hs.committed));
++    const DxvkAdapterMemoryInfo info = device->adapter()->getMemoryHeapInfo();
++    static const char* const names[] = { "", "game buffers", "game pictures", "replaced meshes", "ray buffers", "ray structures", "opacity maps", "material pictures", "targets" };
++    for (uint32_t i = 0; i < info.heapCount; i++) {
++      const DxvkMemoryStats stats = device->getMemoryStats(i);
++      const uint64_t taken = stats.totalAllocated(), driver = info.heaps[i].memoryAllocated;
++      line += str::format(i ? " | ram: driver " : " | card: driver ", mb(driver), " of ", mb(info.heaps[i].memoryBudget), " taken ", mb(taken), " used ", mb(stats.totalUsed()), " outside ", mb(driver > taken ? driver - taken : 0));
++      for (uint32_t c = DxvkMemoryStats::Category::First; c <= DxvkMemoryStats::Category::Last; c++)
++        line += str::format(", ", names[c], " ", mb(stats.usedByCategory(DxvkMemoryStats::Category(c))));
++    }
++    line += str::format(" | ray structures ", AccelManager::getBlasCount(), " buffers ", scene.getBufferTable().size(), " pictures ", device->getCommon()->getTextureManager().getTextureTable().size());
++    Logger::info(line);
++    Logger::info(str::format("[Memory] ray buffers in main memory: ", forkHostRayBuffers(), " | API meshes registered ", mb(g_forkRegisteredMeshBytes), " in ", g_forkRegisteredMeshes, " | held by entries ", g_forkEntryBuffers));
++  }
++
+   // Hooked into D3D9 presentImage (same place HUD rendering is)
+   void RtxContext::injectRTX(std::uint64_t cachedReflexFrameId, Rc<DxvkImage> targetImage) {
++    { static uint32_t s_lastFrame = 0; const uint32_t frameId = m_device->getCurrentFrameId(); if (s_lastFrame != frameId) { s_lastFrame = frameId; fork_perf::frame(); } } forkLogMemory(m_device.ptr(), getSceneManager()); fork_perf::Timer perfTimer(fork_perf::Inject);
+     ScopedCpuProfileZone();
+ #ifdef REMIX_DEVELOPMENT
+     m_currentPassStage = RtxFramePassStage::FrameBegin;
+@@ -1001,6 +1045,7 @@ namespace dxvk {
+   }
+ 
+   void RtxContext::commitGeometryToRT(const DrawParameters& params, DrawCallState& drawCallState){
++    fork_perf::Timer perfTimer(fork_perf::D3D9Draw);
+     ScopedCpuProfileZone();
+ 
+     const RasterGeometry& geoData = drawCallState.getGeometryData();
+@@ -1086,6 +1131,7 @@ namespace dxvk {
+   }
+ 
+   void RtxContext::commitExternalGeometryToRT(std::unique_ptr<ExternalDrawState> state) {
++    fork_perf::Timer perfTimer(fork_perf::External); fork_perf::counts[fork_perf::Draws]++;
+     getSceneManager().submitExternalDraw(this, std::move(state));
+   }
+ 
+@@ -1700,6 +1746,64 @@ namespace dxvk {
+     }
+   }
+ 
++  // NV-DXVK start: card times as means over many pictures. The lines per sample below are 120 pictures apart, too few to compare two settings with.
++  namespace {
++    class GpuStageMeans {
++      RTX_OPTION("rtx.profile", uint32_t, gpuStagesEvery, 120, "Pictures between two samples of rtx.profile.gpuStages. Below 120 only a line of means is written every 5 seconds.");
++      inline static std::vector<std::pair<const char*, double>> s_sums;
++      inline static uint32_t s_samples = 0;
++      inline static ULONGLONG s_next = 0;
++    public:
++      static uint32_t every() {
++        return std::max(1u, gpuStagesEvery());
++      }
++      template<typename Frame, typename Data>
++      static bool take(const Frame& frame, const Data& data, const double scale) {
++        if (every() >= 120) {
++          return false;
++        }
++        for (uint32_t i = 1; i < frame.count; ++i) {
++          const uint64_t a = data[i - 1].timestamp.time, b = data[i].timestamp.time;
++          if (b < a || double(b - a) * scale > 1000.) {
++            return true;
++          }
++        }
++        for (uint32_t i = 1; i < frame.count; ++i) {
++          const double ms = double(data[i].timestamp.time - data[i - 1].timestamp.time) * scale;
++          size_t k = 0;
++          while (k < s_sums.size() && std::strcmp(s_sums[k].first, frame.labels[i]) != 0) {
++            ++k;
++          }
++          if (k == s_sums.size()) {
++            s_sums.emplace_back(frame.labels[i], 0.);
++          }
++          s_sums[k].second += ms;
++        }
++        ++s_samples;
++        const ULONGLONG t = GetTickCount64();
++        if (t >= s_next) {
++          double whole = 0.;
++          for (const auto& s : s_sums) {
++            whole += s.second;
++          }
++          char b[96];
++          snprintf(b, sizeof(b), "[GPU mean] n=%u total=%.3f", s_samples, whole / s_samples);
++          std::string line = b;
++          for (auto& s : s_sums) {
++            snprintf(b, sizeof(b), " %s=%.3f", s.first, s.second / s_samples);
++            line += b;
++          }
++          Logger::info(line);
++          s_sums.clear();
++          s_samples = 0;
++          s_next = t + 5000;
++        }
++        return true;
++      }
++    };
++  }
++  // NV-DXVK end
++
+   void RtxContext::beginGpuStageTiming() {
+     m_gpuStageSlot = -1;
+     if (!(gpuStages() || RtxAtmosphere::cloudProfilingLog()) || !m_device->adapter()->deviceProperties().limits.timestampComputeAndGraphics) {
+@@ -1725,6 +1829,10 @@ namespace dxvk {
+         continue;
+       }
+       const double scale = m_device->adapter()->deviceProperties().limits.timestampPeriod * 1e-6;
++      if (gpuStages() && GpuStageMeans::take(frame, data, scale)) {
++        frame.pending = false;
++        continue;
++      }
+       for (uint32_t i = 1; i < frame.count; ++i) {
+         const double milliseconds = double(data[i].timestamp.time - data[i - 1].timestamp.time) * scale;
+         if (std::strcmp(frame.labels[i], "CloudScreen") == 0) {
+@@ -1763,7 +1871,7 @@ namespace dxvk {
+       }
+       frame.pending = false;
+     }
+-    if (m_gpuStageSampleCounter++ % 120 != 0) {
++    if (m_gpuStageSampleCounter++ % GpuStageMeans::every() != 0) {
+       return;
+     }
+     const uint32_t slot = m_gpuStageNextSlot++ % m_gpuStageFrames.size();
+diff --git a/src/dxvk/rtx_render/rtx_fork_perf.h b/src/dxvk/rtx_render/rtx_fork_perf.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..69c177587c82b353ad763c7bbf45723bbc870050
+--- /dev/null
++++ b/src/dxvk/rtx_render/rtx_fork_perf.h
+@@ -0,0 +1,25 @@
++// Test builds: how the render thread spends a frame. One line per 300 frames in remix-dxvk.log.
++#pragma once
++#include <windows.h>
++#include <cstdint>
++#include <string>
++#include "../../util/log/log.h"
++#include "../../util/util_string.h"
++namespace dxvk { namespace fork_perf {
++  enum Slot { External, Retained, D3D9Draw, Inject, Prepare, Collect, KeepAlive, Bindless, Particles, Portals, Merge, MergeScan, MergeLoop, MergeDynamic, MergeBuckets, Surfaces, Materials, Lights, SlotCount };
++  enum Count { Draws, Preserved, Dynamic, Instances, Buckets, DirtyBuckets, Built, DynamicBlas, Unchanged, WhyParts, WhyNew, WhyGeometry, WhyMoved, WhyOption, WhyReplaced, WhyMaterial, WhyTextures, CountCount };
++  inline int64_t ticks[SlotCount] = {}; inline uint64_t counts[CountCount] = {}; inline int64_t started = 0; inline uint32_t frames = 0;
++  inline int64_t now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
++  struct Timer { Slot s; int64_t t; Timer(Slot slot) : s(slot), t(now()) {} void next(Slot slot) { const int64_t n = now(); ticks[s] += n - t; s = slot; t = n; } ~Timer() { ticks[s] += now() - t; } };
++  inline void frame() {
++    if (++frames < 300) return;
++    static const char* const names[SlotCount] = { "external", "retained", "d3d9", "inject", "prepare", "collect", "keepalive", "bindless", "particles", "portals", "merge", "scan", "loop", "dynamic", "buckets", "surfaces", "materials", "lights" };
++    static const char* const what[CountCount] = { "draws", "preserved", "changed", "instances", "buckets", "dirty", "built", "dynamicBlas", "sceneUnchanged", "why:parts", "new", "geometry", "moved", "option", "replaced", "material", "textures" };
++    LARGE_INTEGER f; QueryPerformanceFrequency(&f); const int64_t n = now(); const double ms = 1000. / double(f.QuadPart) / frames; char b[64];
++    std::string line; snprintf(b, sizeof b, "[Perf] frame %.2f ms |", started ? double(n - started) * ms : 0.); line = b;
++    for (int i = 0; i < SlotCount; i++) { snprintf(b, sizeof b, " %s %.2f", names[i], double(ticks[i]) * ms); line += b; ticks[i] = 0; }
++    line += " |";
++    for (int i = 0; i < CountCount; i++) { snprintf(b, sizeof b, " %s %.1f", what[i], double(counts[i]) / frames); line += b; counts[i] = 0; }
++    Logger::info(line); started = n; frames = 0;
++  }
++} }
+diff --git a/src/dxvk/rtx_render/rtx_fork_submit.cpp b/src/dxvk/rtx_render/rtx_fork_submit.cpp
+index ce45208ca5fd9caddae2b91bbee16653c21c1925..86cba5f0b0d6d3fd1be4c2933a481c3053eadf2f 100644
+--- a/src/dxvk/rtx_render/rtx_fork_submit.cpp
++++ b/src/dxvk/rtx_render/rtx_fork_submit.cpp
+@@ -13,6 +13,7 @@
+ // Phase 4 build-validation fixup.
+ 
+ #include "rtx_fork_hooks.h"
++#include "rtx_fork_perf.h"
+ 
+ #include "rtx_asset_replacer.h"   // AssetReplacer, AssetReplacement
+ #include "rtx_fork_game_textures.h" // game_textures::findMaterialKey, keyedDrawMaterial
+@@ -275,7 +276,16 @@ namespace fork_hooks {
+         (pReplacements != nullptr || submeshes->size() == 1);
+     }
+ 
++    fork_perf::counts[unchanged ? fork_perf::Preserved : fork_perf::Dynamic]++;
+     if (!unchanged) {
++      RtInstance* const pInstance = ri.prims.size() == 1 ? ri.prims[0].getInstance() : nullptr;
++      fork_perf::counts[
++        pInstance == nullptr || pInstance->getBlas() == nullptr ? fork_perf::WhyNew :
++        pInstance->getBlas()->frameLastUpdated == frame || seenThisFrame ? fork_perf::WhyGeometry :
++        !ri.dirtyFlags.isClear() ? fork_perf::WhyMoved :
++        RtxOptionManager::isDrawcallTranslationInvalid() ? fork_perf::WhyOption :
++        ri.activeReplacements != nullptr ? fork_perf::WhyReplaced :
++        ri.externalMaterialIdentityHash != materialIdentity ? fork_perf::WhyMaterial : fork_perf::WhyTextures]++;
+       // the dynamic path runs next with exactly this material state
+       if (!seenThisFrame) {
+         ri.externalMaterialIdentityHash = materialIdentity;
+diff --git a/src/dxvk/rtx_render/rtx_instance_manager.cpp b/src/dxvk/rtx_render/rtx_instance_manager.cpp
+index 4ab1ef668a08715e1fc67b1d187f7d8651ecdeeb..ee27318ffd2128238c887f21ed3fa5656ec842b6 100644
+--- a/src/dxvk/rtx_render/rtx_instance_manager.cpp
++++ b/src/dxvk/rtx_render/rtx_instance_manager.cpp
+@@ -157,7 +157,7 @@ namespace dxvk {
+   namespace {
+     template<int RtInstanceSize> struct CheckRtInstanceSize {
+       // The second line of the build error should contain the new size of RtInstance in the template argument, i.e. `dxvk::CheckRtInstanceSize<newSize>`
+-      static_assert(RtInstanceSize == 776, "RtInstance size has changed.  Fix the copy constructor above this message, then update the expected size.");
++      static_assert(RtInstanceSize == 784, "RtInstance size has changed.  Fix the copy constructor above this message, then update the expected size.");
+     };
+     CheckRtInstanceSize<sizeof(RtInstance)> _rtInstanceSizeTest;
+   }
+diff --git a/src/dxvk/rtx_render/rtx_instance_manager.h b/src/dxvk/rtx_render/rtx_instance_manager.h
+index ff41ea60fb3c9fd96ad829defd562ac622ccd474..8192afffd1d2fc59dff5289522deda680d520c40 100644
+--- a/src/dxvk/rtx_render/rtx_instance_manager.h
++++ b/src/dxvk/rtx_render/rtx_instance_manager.h
+@@ -182,6 +182,7 @@ uint32_t getFirstBillboardIndex() const { return m_firstBillboard; }
+   // Returns true if this instance has been modified since the last BLAS build
+   // (transform, material, or geometry change).  New instances default to dirty.
+   bool isBlasDirty() const { return m_blasDirty; }
++  uint32_t lastChangedFrame = 0; // NV-DXVK: last frame its merged geometry had to be rebuilt because of itself
+   void clearBlasDirty() { m_blasDirty = false; }
+   bool isBillboardGeometryDirty() const { return m_billboardGeometryDirty; }
+   void clearBillboardGeometryDirty() { m_billboardGeometryDirty = false; }
+diff --git a/src/dxvk/rtx_render/rtx_materials.h b/src/dxvk/rtx_render/rtx_materials.h
+index c0e6d054695ee2166f996b083954c77727678c53..1c17bf42a7d803b9c9067a41e8b56fd38d600e02 100644
+--- a/src/dxvk/rtx_render/rtx_materials.h
++++ b/src/dxvk/rtx_render/rtx_materials.h
+@@ -96,6 +96,8 @@ enum REMIX_MODIFIER_FROM_D3D : std::uint16_t {
+   REMIX_MODIFIER_FROM_D3D_TRANSLUCENT_WORLDPOS_AS_TEXUV = 1 << 7,
+   REMIX_MODIFIER_FROM_D3D_TRANSLUCENT_FADE_NORMAL_UNTIL_DIST = 1 << 8,
+   REMIX_MODIFIER_FROM_D3D_LOD_FADE = 1 << 9,
++  REMIX_MODIFIER_FROM_D3D_ROOM_WINDOW = 1 << 11,   // IV6: an opening, camera rays go on in the room it shows
++  REMIX_MODIFIER_FROM_D3D_ROOM_LIGHT = 1 << 12,   // IV6: a room with four baked lights, weighted per draw call
+ };
+ 
+ // With REMIX_MODIFIER_FROM_D3D_LOD_FADE set, the top byte of the modifier word is the draw's fade opacity (rtx_fork_lod_fade.cpp).
+diff --git a/src/dxvk/rtx_render/rtx_neural_radiance_cache.cpp b/src/dxvk/rtx_render/rtx_neural_radiance_cache.cpp
+index 1efefb50a8caa77e49a43f519c7238db18150895..72c4126b2209e9ea68b65e55c01dd994fbca23fe 100644
+--- a/src/dxvk/rtx_render/rtx_neural_radiance_cache.cpp
++++ b/src/dxvk/rtx_render/rtx_neural_radiance_cache.cpp
+@@ -35,6 +35,7 @@
+ #include "rtx_nrc_context.h"
+ #include <nrc\Include\NrcStructures.h>
+ #include "rtx_camera.h"
++#include "rtx_atmosphere.h"
+ #include "rtx_debug_view.h"
+ 
+ #include "rtx/pass/gbuffer/gbuffer_binding_indices.h"
+@@ -44,6 +45,15 @@
+ #include <rtx_shaders/nrc_resolve.h>
+ 
+ namespace dxvk {
++  // Every NRC Configure() keeps about 48 MB of card memory for minutes (seen in the [Memory] line: 60 camera cuts = 2.9 GB), so set the cache up less often.
++  struct NrcForkOptions {
++    RTX_OPTION("rtx.neuralRadianceCache", float, keepBoundsWithinMeters, 100.f,
++               "On a camera cut the cache and its bounding box are kept while the camera stays within this distance (per axis) of the middle of the box.\n"
++               "The box reaches sceneBoundsWidthMeters from its middle. A jump of the sun still resets the cache. 0 = reset on every cut (as before).");
++    RTX_OPTION("rtx.neuralRadianceCache", uint32_t, renewContextAfterConfigures, 1,
++               "Destroys and creates the NRC context when a reset is due and it has been set up this many times: only this gives its memory back. 0 = never (as before).");
++  };
++
+   RemixGui::ComboWithKey<NrcResolveMode> nrcDebugResolveModeCombo {
+   "NRC Debug Visualization Mode",
+   RemixGui::ComboWithKey<NrcResolveMode>::ComboEntries { {
+@@ -597,6 +607,43 @@ namespace dxvk {
+       return;
+     }
+ 
++    // A cut to a place well inside the present box keeps the cache: it is stored in world space and still right there.
++    static uint32_t s_configures = 0, s_sinceNew = 0, s_kept = 0, s_sunJumpFrame = 0, s_keptFrame = 0;
++    static float s_sunElevation = 0.f, s_sunRotation = 0.f;
++    const uint32_t forkFrame = ctx->getDevice()->getCurrentFrameId();
++    const Vector3 forkCamera = ctx->getCommonObjects()->getSceneManager().getCamera().getPosition();
++    const float keepWithin = std::min(NrcForkOptions::keepBoundsWithinMeters(), NrcOptions::sceneBoundsWidthMeters()) * RtxOptions::getMeterToWorldUnitScale();
++    bool keepOnCut = false, lateSunReset = false;
++    float fromMiddle = 0.f;
++    {
++      const auto turn = [](float a, float b) { return std::abs(std::remainder(a - b, 360.f)); };
++      const float elevation = RtxAtmosphere::sunElevation(), rotation = RtxAtmosphere::sunRotation();
++      const bool sunJump = turn(elevation, s_sunElevation) > 3.f || turn(rotation, s_sunRotation) > 3.f;
++      s_sunElevation = elevation;
++      s_sunRotation = rotation;
++      if (sunJump) {
++        s_sunJumpFrame = forkFrame;
++      }
++      // The clock may be set shortly before or after the camera moves (loading a save).
++      constexpr uint32_t kSunFrames = 120;
++      if (keepWithin > 0.f && !m_initSceneBounds) {
++        const Vector3 middle = (m_sceneBoundsMin + m_sceneBoundsMax) * 0.5f;
++        for (uint32_t i = 0; i < 3; i++) {
++          fromMiddle = std::max(fromMiddle, std::abs(forkCamera[i] - middle[i]));
++        }
++        const bool sunJustJumped = s_sunJumpFrame != 0 && forkFrame - s_sunJumpFrame < kSunFrames;
++        keepOnCut = frameBeginCtx.isCameraCut && fromMiddle < keepWithin && !sunJustJumped;
++        lateSunReset = sunJump && s_keptFrame != 0 && forkFrame - s_keptFrame < kSunFrames;
++      }
++      if (keepOnCut) {
++        s_keptFrame = forkFrame;
++        Logger::info(str::format("[NRC] cut at frame ", forkFrame, ": cache kept, camera ", fromMiddle / RtxOptions::getMeterToWorldUnitScale(), " m from the middle, kept ", ++s_kept, " set up ", s_configures));
++      }
++    }
++    const bool resetDue = !keepOnCut && (frameBeginCtx.isCameraCut || frameBeginCtx.resetHistory || lateSunReset || m_resetHistory || NrcOptions::resetHistory());
++    const auto forkStart = std::chrono::steady_clock::now();
++    const bool renewNrcContext = resetDue && NrcForkOptions::renewContextAfterConfigures() > 0 && s_sinceNew >= NrcForkOptions::renewContextAfterConfigures();
++
+     const bool reinitializeNrcContext =
+       m_nrcCtx->isDebugBufferRequired() != NrcOptions::s_nrcDebugBufferIsRequired
+       || m_delayedEnableCustomNetworkConfig != NrcCtxOptions::enableCustomNetworkConfig()
+@@ -617,6 +664,14 @@ namespace dxvk {
+         Logger::err(str::format("[RTX Neural Radiance Cache] Failed to initialize NRC context"));
+         return;
+       }
++      s_sinceNew = 0;
++    } else if (renewNrcContext) {
++      if (m_nrcCtx->renew() != nrc::Status::OK) {
++        Logger::err("[RTX Neural Radiance Cache] NRC context could not be made anew. Switching to importance sampled indirect illumination mode.");
++        RtxOptions::integrateIndirectMode.setDeferred(IntegrateIndirectMode::ImportanceSampled);
++        return;
++      }
++      s_sinceNew = 0;
+     }
+ 
+     const VkExtent3D& downscaledExtent = ctx->getCommonObjects()->getResources().getDownscaleDimensions();
+@@ -644,7 +699,7 @@ namespace dxvk {
+       return;
+     }
+ 
+-    m_resetHistory = m_resetHistory || NrcOptions::resetHistory() || frameBeginCtx.resetHistory;
++    m_resetHistory = m_resetHistory || NrcOptions::resetHistory() || (frameBeginCtx.resetHistory && !keepOnCut) || lateSunReset;
+ 
+     // Set up NRC context settings
+     {
+@@ -693,7 +748,7 @@ namespace dxvk {
+ 
+       // Set scene bounds
+ 
+-      if (frameBeginCtx.isCameraCut && NrcOptions::resetSceneBoundsOnCameraCut()) {
++      if (frameBeginCtx.isCameraCut && !keepOnCut && NrcOptions::resetSceneBoundsOnCameraCut()) {
+         m_initSceneBounds = true;
+       }
+ 
+@@ -791,6 +846,12 @@ namespace dxvk {
+     
+     bool hasCacheBeenReset;
+     m_nrcCtx->onFrameBegin(*ctx, *m_nrcCtxSettings, nrcFrameSettings, &hasCacheBeenReset);
++    if (hasCacheBeenReset) {
++      s_configures++;
++      s_sinceNew++;
++      Logger::info(str::format("[NRC] set up ", s_configures, " at frame ", forkFrame, " in ", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - forkStart).count(), " ms: ",
++        renewNrcContext ? "context made anew, " : "", frameBeginCtx.isCameraCut ? "cut, " : "", lateSunReset ? "sun jumped, " : "", "camera ", fromMiddle / RtxOptions::getMeterToWorldUnitScale(), " m from the old middle"));
++    }
+ 
+     // Propagate the cache reset, since the runtime queries this after the onFrameBegin calls
+     if (hasCacheBeenReset) {
+diff --git a/src/dxvk/rtx_render/rtx_nrc_context.cpp b/src/dxvk/rtx_render/rtx_nrc_context.cpp
+index 48c5eb8bbde3d7f87807259bb62e257ca4ef240a..ad7410ee4bccfb0433186c83013017bfd30f154b 100644
+--- a/src/dxvk/rtx_render/rtx_nrc_context.cpp
++++ b/src/dxvk/rtx_render/rtx_nrc_context.cpp
+@@ -278,6 +278,29 @@ namespace dxvk {
+     return nrc::Status::OK;
+   }
+ 
++  nrc::Status NrcContext::renew() {
++    // Also waits for the queued submissions, so nothing of the old context is in use any more
++    device()->waitForIdle();
++
++    if (m_nrcContext) {
++      const nrc::Status status = nrc::vulkan::Context::Destroy(*m_nrcContext);
++      m_nrcContext = nullptr;
++      if (status != nrc::Status::OK) {
++        Logger::err(str::format("[RTX Neural Radiance Cache] Failed to destroy NRC context. Reason: ", getNrcStatusErrorMessage(status)));
++        return status;
++      }
++    }
++
++    // Default settings differ from any real ones, so the next onFrameBegin() configures the new context
++    m_nrcContextSettings = nrc::ContextSettings {};
++
++    const nrc::Status status = nrc::vulkan::Context::Create(m_device->handle(), m_device->adapter()->handle(), m_device->instance()->handle(), m_nrcContext);
++    if (status != nrc::Status::OK) {
++      Logger::err(str::format("[RTX Neural Radiance Cache] Failed to create NRC context. Reason: ", getNrcStatusErrorMessage(status)));
++    }
++    return status;
++  }
++
+   Rc<DxvkBuffer>& NrcContext::getBuffer(nrc::BufferIdx nrcResourceType) {
+     return m_buffers[static_cast<size_t>(nrcResourceType)];
+   }
+@@ -320,6 +343,10 @@ namespace dxvk {
+     const nrc::ContextSettings& config,
+     const nrc::FrameSettings& frameSettings,
+     bool* hasCacheBeenReset) {
++    *hasCacheBeenReset = false;
++    if (m_nrcContext == nullptr) {
++      return false;
++    }
+ 
+     if (config != m_nrcContextSettings) {
+       // Configuration has changed
+@@ -382,6 +409,9 @@ namespace dxvk {
+   }
+ 
+   void NrcContext::endFrame() {
++    if (m_nrcContext == nullptr) {
++      return;
++    }
+     const auto nativeCmdQueue = m_device->queues().graphics.queueHandle;
+ 
+     // Note: Unlike the rest of NRC's operations which submit to a DXVK command buffer we provide to it, the EndFrame call takes a Vulkan queue directly
+@@ -422,6 +452,9 @@ namespace dxvk {
+   float NrcContext::queryAndTrain(
+     DxvkContext& ctx,
+     bool calculateTrainingLoss) {
++    if (m_nrcContext == nullptr) {
++      return 0.f;
++    }
+     VkCommandBuffer cmdBuffer = ctx.getCommandList()->getCmdBuffer(dxvk::DxvkCmdBuffer::ExecBuffer);
+    
+     float trainingLoss = 0.0f;
+@@ -436,6 +469,9 @@ namespace dxvk {
+   void NrcContext::resolve(
+     DxvkContext& ctx,
+     const Rc<DxvkImageView>& outputImage) {
++    if (m_nrcContext == nullptr) {
++      return;
++    }
+     VkCommandBuffer cmdBuffer = ctx.getCommandList()->getCmdBuffer(dxvk::DxvkCmdBuffer::ExecBuffer);
+     nrc::Status status = m_nrcContext->Resolve(cmdBuffer, outputImage->handle());
+     if (status != nrc::Status::OK) {
+@@ -458,7 +494,9 @@ namespace dxvk {
+   }
+ 
+   void NrcContext::populateShaderConstants(NrcConstants& outConstants) const {
+-    m_nrcContext->PopulateShaderConstants(outConstants);
++    if (m_nrcContext != nullptr) {
++      m_nrcContext->PopulateShaderConstants(outConstants);
++    }
+   }
+ 
+   void NrcContext::tryReallocateBuffer(
+diff --git a/src/dxvk/rtx_render/rtx_nrc_context.h b/src/dxvk/rtx_render/rtx_nrc_context.h
+index aab0a9310c8c6ee051999c604f63a7e8193f8c45..2cc58d01a22b369f90d09e9fe4be0f0f7546aad4 100644
+--- a/src/dxvk/rtx_render/rtx_nrc_context.h
++++ b/src/dxvk/rtx_render/rtx_nrc_context.h
+@@ -51,6 +51,10 @@ namespace dxvk {
+     // Must be called first after NrcContext is created
+     nrc::Status initialize();
+ 
++    // Replaces the NRC context by an empty one and keeps the buffers. A Configure() with new scene bounds never gives its old network memory back
++    // (measured with NRC alone: +23 MB each time at 720p, +48 MB in the game), a new context does. Waits for the GPU.
++    nrc::Status renew();
++
+     // Returns if NRC is supported.
+     // The function needs to be called with a valid device pointer to initialize the support capability, after that it can be called with nullptr.
+     static bool checkIsSupported(const dxvk::DxvkDevice* device = nullptr);
+diff --git a/src/dxvk/rtx_render/rtx_opacity_micromap_manager.cpp b/src/dxvk/rtx_render/rtx_opacity_micromap_manager.cpp
+index 362be9842f7dbc5c60cad9ce0dde2b2345dddc2b..7343a1fa23210051ebf6ee9440bcc3e0705b7d57 100644
+--- a/src/dxvk/rtx_render/rtx_opacity_micromap_manager.cpp
++++ b/src/dxvk/rtx_render/rtx_opacity_micromap_manager.cpp
+@@ -47,6 +47,26 @@ const VkDeviceSize kBufferAlignment = 16;
+ const VkDeviceSize kBufferInBlasUsageAlignment = 256;
+ 
+ namespace dxvk {
++  // NV-DXVK start: every triangle used to be cut into 4^8 = 65536 micro triangles (16 KB), also the ones of a mesh with
++  // thousands of triangles of a few texels each. Foliage kept the baker busy for minutes (3.3 ms of card time per picture)
++  // and filled 1.3 GB. A mesh now gets as many levels as fit into this many micro triangles.
++  namespace {
++    class OpacityMapSize {
++      RTX_OPTION("rtx.opacityMicromap.building", int32_t, maxMicroTrianglesPerMap, 4194304,
++                 "Upper limit of micro triangles in one Opacity Micromap. Meshes with many triangles get a lower subdivision level than rtx.opacityMicromap.building.subdivisionLevel so they stay below it (never below level 4). 0: no limit, every mesh gets the full level.");
++    public:
++      static uint32_t level(const uint32_t numTriangles) {
++        uint32_t level = OpacityMicromapOptions::Building::subdivisionLevel();
++        const int32_t limit = maxMicroTrianglesPerMap();
++        while (limit > 0 && level > 4 && (uint64_t(numTriangles) << (2 * level)) > uint64_t(limit)) {
++          --level;
++        }
++        return level;
++      }
++    };
++  }
++  // NV-DXVK end
++
+   DxvkOpacityMicromap::DxvkOpacityMicromap(DxvkDevice& device) : m_vkd(device.vkd()) { }
+ 
+   DxvkOpacityMicromap::~DxvkOpacityMicromap() {
+@@ -846,7 +866,7 @@ namespace dxvk {
+     const bool hasNonIdentityTextureTransform = instance.surface.textureTransform != Matrix4();
+     const bool usesIndices = geometryData.usesIndices();
+     const bool has16bitIndices = usesIndices ? geometryData.indexBuffer.indexType() == VK_INDEX_TYPE_UINT16 : false;
+-    const uint32_t subdivisionLevel = OpacityMicromapOptions::Building::subdivisionLevel();
++    const uint32_t subdivisionLevel = OpacityMapSize::level(numTriangles);
+ 
+     // Retrieve opacity texture's resolution
+     const RtxTextureManager& textureManager = m_device->getCommon()->getTextureManager();
+@@ -1228,7 +1248,7 @@ namespace dxvk {
+     m_ommCache.emplace(
+       std::piecewise_construct,
+       std::forward_as_tuple(ommSrcHash),
+-      std::forward_as_tuple(*m_device, OpacityMicromapCacheState::eStep0_Unprocessed, OpacityMicromapOptions::Building::subdivisionLevel(), 
++      std::forward_as_tuple(*m_device, OpacityMicromapCacheState::eStep0_Unprocessed, OpacityMapSize::level(ommRequest.numTriangles), 
+                             OpacityMicromapOptions::Building::enableVertexAndTextureOperations(), m_device->getCurrentFrameId(),
+                             lastElementIterator, cacheStateListIter, ommRequest));
+ 
+diff --git a/src/dxvk/rtx_render/rtx_option.h b/src/dxvk/rtx_render/rtx_option.h
+index 6447ac80d1ddfb3f47d45c2a9465c96643db58a4..cec4cbfc563b27decdb5f016726379368a7b0122 100644
+--- a/src/dxvk/rtx_render/rtx_option.h
++++ b/src/dxvk/rtx_render/rtx_option.h
+@@ -466,6 +466,10 @@ namespace dxvk {
+ 
+     template<typename = std::enable_if_t<std::is_same_v<T, fast_unordered_set>>>
+     bool containsHash(const XXH64_hash_t& value) const {
++      if (m_resolvedValue.hashSet->empty()) {
++        tagInvalidationScope();
++        return false;
++      }
+       std::lock_guard<std::mutex> lock(RtxOptionImpl::getUpdateMutex());
+       tagInvalidationScope();
+       return m_resolvedValue.hashSet->count(value) > 0;
+@@ -631,7 +635,11 @@ namespace dxvk {
+     }
+ 
+     const T& getValue() const {
+-      std::lock_guard<std::mutex> lock(RtxOptionImpl::getUpdateMutex());
++      // A plain value is read whole without the process-wide lock. The lock never covered its use: the reference outlives it.
++      std::unique_lock<std::mutex> lock(RtxOptionImpl::getUpdateMutex(), std::defer_lock);
++      if constexpr (!std::is_trivially_copyable_v<T>) {
++        lock.lock();
++      }
+       assert(RtxOptionImpl::isInitialized() && "Trying to access an RtxOption before the config files have been loaded.");
+       tagInvalidationScope();
+ #if RTX_OPTION_DEBUG_LOGGING
+diff --git a/src/dxvk/rtx_render/rtx_scene_manager.cpp b/src/dxvk/rtx_render/rtx_scene_manager.cpp
+index db1505bb5ba1abc02ffed2db2478d55d3d8a0325..d511240e40298c11108a62fff6b4a623ba5453de 100644
+--- a/src/dxvk/rtx_render/rtx_scene_manager.cpp
++++ b/src/dxvk/rtx_render/rtx_scene_manager.cpp
+@@ -19,8 +19,11 @@
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ * DEALINGS IN THE SOFTWARE.
+ */
++#include <atomic>
+ #include <limits>
++#include "rtx_fork_perf.h"
+ #include <mutex>
++#include <unordered_set>
+ #include <vector>
+ 
+ #include "rtx_asset_replacer.h"
+@@ -65,6 +68,14 @@ namespace {
+ } // namespace
+ 
+ namespace dxvk {
++  // IV6: an error that comes again with every instance is written the first time and then only every
++  // 10,000th time, with its count. One wrong texture count wrote 800 lines a second (198 MB in half an
++  // hour). Nothing but the number of log lines depends on this.
++  static bool iv6WriteError(std::atomic<uint64_t>& count, uint64_t& times) {
++    times = count.fetch_add(1, std::memory_order_relaxed) + 1;
++    return times == 1 || times % 10000 == 0;
++  }
++
+ 
+   // Compute a hash that can be used to check if an external draw is identical to the previous frame's draw.
+   XXH64_hash_t ExternalDrawState::computeExternalDrawIdentityHash() const {
+@@ -353,9 +364,36 @@ namespace dxvk {
+     }
+   }
+ 
++  // Main memory mesh buffers which the ray structure entries still hold through their input, for the [Memory] line.
++  std::string g_forkEntryBuffers;
++
+   void SceneManager::garbageCollection() {
+     ScopedCpuProfileZone();
+ 
++    {
++      static ULONGLONG s_next = 0;
++      const ULONGLONG now = GetTickCount64();
++      if (now >= s_next) {
++        s_next = now + 10000;
++        std::unordered_set<const DxvkBuffer*> seen;
++        uint64_t bytes = 0, oldBytes = 0;
++        uint32_t entries = 0, old = 0;
++        for (const auto& [hash, blas] : m_drawCallCache.getEntries()) {
++          const RasterGeometry& g = blas.input.getGeometryData();
++          const bool isOld = blas.frameLastTouched + 60 < m_device->getCurrentFrameId();
++          entries++;
++          old += isOld ? 1 : 0;
++          for (const RasterBuffer* b : { &g.positionBuffer, &g.indexBuffer, &g.blendWeightBuffer }) {
++            if (b->defined() && b->mapPtr() != nullptr && seen.insert(b->buffer().ptr()).second) {
++              bytes += b->buffer()->info().size;
++              oldBytes += isOld ? b->buffer()->info().size : 0;
++            }
++          }
++        }
++        g_forkEntryBuffers = str::format(bytes >> 20, " in ", seen.size(), " buffers of ", entries, " entries, not touched for 60 frames ", oldBytes >> 20, " of ", old);
++      }
++    }
++
+     // BlasEntry GC: remove entries not touched recently.
+     // Only GC entries with no linked instances -- instances still reference the BlasEntry
+     // for TLAS build, and destroying it would cause a one-frame visibility gap.
+@@ -1430,9 +1468,13 @@ namespace dxvk {
+     // Retain is always called with newMatIdx from createSurfaceMaterial, which must return
+     // a valid in-bounds index. An out-of-bounds index here indicates a logic error upstream.
+     if (matIdx >= m_surfaceMaterialCache.getTotalCount()) {
+-      Logger::err(str::format("[RTX] retainSurfaceMaterial: matIdx ", matIdx,
+-        " out of bounds (cache size ", m_surfaceMaterialCache.getTotalCount(),
+-        "; createSurfaceMaterial returned invalid index"));
++      static std::atomic<uint64_t> s_count { 0 };
++      uint64_t times = 0;
++      if (iv6WriteError(s_count, times)) {
++        Logger::err(str::format("[RTX] retainSurfaceMaterial: matIdx ", matIdx,
++          " out of bounds (cache size ", m_surfaceMaterialCache.getTotalCount(),
++          "; createSurfaceMaterial returned invalid index", " [", times, "x]"));
++      }
+       assert(false && "retainSurfaceMaterial: matIdx out of bounds");
+       return;
+     }
+@@ -1478,7 +1520,11 @@ namespace dxvk {
+       const RtOpaqueSurfaceMaterial& opaque = mat.getOpaqueSurfaceMaterial();
+       if (opaque.hasValidDisplacement()) {
+         if (m_activePOMCount == 0) {
+-          Logger::err("[RTX] releaseSurfaceMaterial: POM count underflow (mismatched retain/release)");
++          static std::atomic<uint64_t> s_count { 0 };
++          uint64_t times = 0;
++          if (iv6WriteError(s_count, times)) {
++            Logger::err(str::format("[RTX] releaseSurfaceMaterial: POM count underflow (mismatched retain/release)", " [", times, "x]"));
++          }
+           assert(false && "releaseSurfaceMaterial: POM count underflow");
+         } else {
+           --m_activePOMCount;
+@@ -1495,14 +1541,22 @@ namespace dxvk {
+           const float radiusScale = extMat.getSubsurfaceMaterial().getSubsurfaceRadiusScale();
+           if (radiusScale > 0.0f) {
+             if (m_sssCount == 0) {
+-              Logger::err("[RTX] releaseSurfaceMaterial: SSS count underflow (mismatched retain/release)");
++              static std::atomic<uint64_t> s_count { 0 };
++              uint64_t times = 0;
++              if (iv6WriteError(s_count, times)) {
++                Logger::err(str::format("[RTX] releaseSurfaceMaterial: SSS count underflow (mismatched retain/release)", " [", times, "x]"));
++              }
+               assert(false && "releaseSurfaceMaterial: SSS count underflow");
+             } else {
+               --m_sssCount;
+             }
+           } else if (radiusScale < 0.0f) {
+             if (m_thinOpaqueCount == 0) {
+-              Logger::err("[RTX] releaseSurfaceMaterial: thin-opaque count underflow (mismatched retain/release)");
++              static std::atomic<uint64_t> s_count { 0 };
++              uint64_t times = 0;
++              if (iv6WriteError(s_count, times)) {
++                Logger::err(str::format("[RTX] releaseSurfaceMaterial: thin-opaque count underflow (mismatched retain/release)", " [", times, "x]"));
++              }
+               assert(false && "releaseSurfaceMaterial: thin-opaque count underflow");
+             } else {
+               --m_thinOpaqueCount;
+@@ -1737,6 +1791,15 @@ namespace dxvk {
+       // change would only reach freshly-encountered materials. Enables a live A/B without reloading.
+       const uint32_t srgbLinearizeToggle = RtxOptions::linearizeSrgbTextures() ? 1u : 0u;
+       preCreationHash = XXH64(&srgbLinearizeToggle, sizeof(srgbLinearizeToggle), preCreationHash);
++
++      // IV6: which lamps burn in a room is a value of the draw call, not of the material. Without it in the key every room
++      // with the same skin got the lamps of the first one of the frame: all dark, or all lit, by the order they came in.
++      const LegacyMaterialData& roomData = drawCallState.getMaterialData();
++      if (roomData.remixModifierFromD3D & REMIX_MODIFIER_FROM_D3D_ROOM_LIGHT) {
++        const float roomLight[4] = { roomData.remixTempFloat01FromD3D, roomData.remixFloatRS211FromD3D, roomData.remixFloatRS212FromD3D, roomData.remixFloatRS213FromD3D };
++        preCreationHash = XXH64(&roomData.remixPackedFloat4_RS210FromD3D, sizeof(roomData.remixPackedFloat4_RS210FromD3D), preCreationHash);
++        preCreationHash = XXH64(roomLight, sizeof(roomLight), preCreationHash);
++      }
+     }
+ 
+     auto iter = m_preCreationSurfaceMaterialMap.find(preCreationHash);
+@@ -1868,6 +1931,20 @@ namespace dxvk {
+           d3dModifierFlags |= D3D_OPAQUE_MODIFIER_VEHICLE_DECAL_DIRT;
+         }
+ 
++        // IV6: windows with rooms behind them
++        if (d3dModifiers & REMIX_MODIFIER_FROM_D3D_ROOM_WINDOW) {
++          d3dModifierFlags |= D3D_OPAQUE_MODIFIER_ROOM_WINDOW;
++        }
++
++        if (d3dModifiers & REMIX_MODIFIER_FROM_D3D_ROOM_LIGHT) {
++          d3dModifierFlags |= D3D_OPAQUE_MODIFIER_ROOM_LIGHT;
++          d3dData0 = uint16_t(legacyMaterialData.remixPackedFloat4_RS210FromD3D & 0xFFFF);
++          d3dData1 = uint16_t((legacyMaterialData.remixPackedFloat4_RS210FromD3D >> 16) & 0xFFFF);
++          albedoOpacityConstant.x = legacyMaterialData.remixFloatRS211FromD3D;
++          albedoOpacityConstant.y = legacyMaterialData.remixFloatRS212FromD3D;
++          albedoOpacityConstant.z = legacyMaterialData.remixFloatRS213FromD3D;
++        }
++
+         // Global UV animation: a 2x3 affine UV transform, the two extra terms go into the D3D payload and the rest
+         // replaces the albedo constant (static colors are not used on animated surfaces).
+         if (d3dModifiers & REMIX_MODIFIER_FROM_D3D_GLOBAL_UV_MODIFIER) {
+@@ -2350,6 +2427,7 @@ namespace dxvk {
+ 
+   void SceneManager::prepareSceneData(Rc<RtxContext> ctx, DxvkBarrierSet& execBarriers) {
+     ScopedGpuProfileZone(ctx, "Build Scene");
++    fork_perf::Timer perfWhole(fork_perf::Prepare); fork_perf::Timer perfPart(fork_perf::Collect);
+ 
+   #ifdef REMIX_DEVELOPMENT
+     if (m_device->getCurrentFrameId() == RtxOptions::dumpAllInstancesOnFrame()) {
+@@ -2362,6 +2440,7 @@ namespace dxvk {
+     m_lightManager.dynamicLightMatching();
+ 
+     garbageCollection();
++    perfPart.next(fork_perf::KeepAlive);
+ 
+     // Re-register buffers, textures, and materials for anti-culled instances.
+     // These instances survived GC but the game didn't submit draw calls for them
+@@ -2382,6 +2461,7 @@ namespace dxvk {
+       }
+     }
+ 
++    perfPart.next(fork_perf::Bindless);
+     m_graphManager.applySceneOverrides(ctx);
+ 
+     m_terrainBaker->prepareSceneData(ctx);
+@@ -2494,17 +2574,23 @@ namespace dxvk {
+     }
+ 
+     RtxParticleSystemManager& particles = m_device->getCommon()->metaParticleSystem();
++    perfPart.next(fork_perf::Particles);
+     particles.simulate(ctx.ptr());
++    perfPart.next(fork_perf::Portals);
+ 
+     m_instanceManager.findPortalForVirtualInstances(m_cameraManager, m_rayPortalManager);
+     m_instanceManager.createViewModelInstances(ctx, m_cameraManager, m_rayPortalManager);
+     m_instanceManager.createPlayerModelVirtualInstances(ctx, m_cameraManager, m_rayPortalManager);
+ 
++    perfPart.next(fork_perf::Merge);
+     m_accelManager.mergeInstancesIntoBlas(ctx, execBarriers, textureManager.getTextureTable(), m_cameraManager, m_instanceManager, m_opacityMicromapManager.get());
+ 
+     // Call on the other managers to prepare their GPU data for the current scene
++    perfPart.next(fork_perf::Surfaces);
+     m_accelManager.prepareSceneData(ctx, execBarriers, m_instanceManager);
++    perfPart.next(fork_perf::Lights);
+     m_lightManager.prepareSceneData(ctx, m_cameraManager);
++    perfPart.next(fork_perf::Materials);
+ 
+     // Upload surface material buffer BEFORE the GPU culling dispatch so the
+     // compute shader can copy template material entries to per-instance slots.
+diff --git a/src/dxvk/rtx_render/rtx_texture_manager.cpp b/src/dxvk/rtx_render/rtx_texture_manager.cpp
+index e376dacd3d8e2d7d537c60430b6dc79b651e552a..66e8dea5d8d70d499e408d3be0334ee76ef8107a 100644
+--- a/src/dxvk/rtx_render/rtx_texture_manager.cpp
++++ b/src/dxvk/rtx_render/rtx_texture_manager.cpp
+@@ -20,6 +20,7 @@
+ * DEALINGS IN THE SOFTWARE.
+ */
+ 
++#include <atomic>
+ #include "dxvk_device.h"
+ #include "rtx_texture_manager.h"
+ #include "rtx_fork_hooks.h"
+@@ -38,6 +39,14 @@
+ 
+ 
+ namespace dxvk {
++  // IV6: an error that comes again with every instance is written the first time and then only every
++  // 10,000th time, with its count. One wrong texture count wrote 800 lines a second (198 MB in half an
++  // hour). Nothing but the number of log lines depends on this.
++  static bool iv6WriteError(std::atomic<uint64_t>& count, uint64_t& times) {
++    times = count.fetch_add(1, std::memory_order_relaxed) + 1;
++    return times == 1 || times % 10000 == 0;
++  }
++
+ 
+ 
+   size_t g_streamedTextures_budgetBytes = 0;
+@@ -1061,9 +1070,13 @@ namespace dxvk {
+     // ManagedTexture is still null (loading in progress). Both cases are silent no-ops.
+     if (textureIndex >= m_textureCache.getTotalCount()) {
+       if (textureIndex != kSurfaceMaterialInvalidTextureIndex) {
+-        Logger::err(str::format("[RTX] retainTexture: index ", textureIndex,
+-          " out of range (cache size ", m_textureCache.getTotalCount(),
+-          "; texture cache is inconsistent with surface material cache"));
++        static std::atomic<uint64_t> s_count { 0 };
++        uint64_t times = 0;
++        if (iv6WriteError(s_count, times)) {
++          Logger::err(str::format("[RTX] retainTexture: index ", textureIndex,
++            " out of range (cache size ", m_textureCache.getTotalCount(),
++            "; texture cache is inconsistent with surface material cache", " [", times, "x]"));
++        }
+         assert(false && "retainTexture: index out of range");
+       }
+       return;
+@@ -1073,9 +1086,13 @@ namespace dxvk {
+       return;
+     }
+     if (tex->m_refCount < 0) {
+-      Logger::err(str::format("[RTX] retainTexture: index ", textureIndex,
+-        " has negative ref count ", tex->m_refCount,
+-        "; resetting to 0 so subsequent retains are counted correctly"));
++      static std::atomic<uint64_t> s_count { 0 };
++      uint64_t times = 0;
++      if (iv6WriteError(s_count, times)) {
++        Logger::err(str::format("[RTX] retainTexture: index ", textureIndex,
++          " has negative ref count ", tex->m_refCount,
++          "; resetting to 0 so subsequent retains are counted correctly", " [", times, "x]"));
++      }
+       assert(false && "retainTexture: negative ref count from prior underflow");
+       tex->m_refCount = 0;
+     }
+@@ -1095,8 +1112,13 @@ namespace dxvk {
+       return;
+     }
+     if (tex->m_refCount <= 0) {
+-      Logger::err(str::format("[RTX] releaseTexture: ref count underflow at index ", textureIndex,
+-        " (count is ", tex->m_refCount, "; mismatched retainTexture/releaseTexture calls)"));
++      static std::atomic<uint64_t> s_count { 0 };
++      uint64_t times = 0;
++      if (iv6WriteError(s_count, times)) {
++        Logger::err(str::format("[RTX] releaseTexture: ref count underflow at index ", textureIndex,
++          " (count is ", tex->m_refCount, "; mismatched retainTexture/releaseTexture calls; ", m_textureCache.getTotalCount(), " textures; ",
++          tex->m_assetData != nullptr && tex->m_assetData->info().filename != nullptr ? tex->m_assetData->info().filename : "no file", ")", " [", times, "x]"));
++      }
+       assert(false && "releaseTexture: ref count underflow");
+       return;
+     }
+diff --git a/src/dxvk/shaders/rtx/algorithm/geometry_resolver.slangh b/src/dxvk/shaders/rtx/algorithm/geometry_resolver.slangh
+index d85abcbd9bdf7a51d3835cf213a1fd6911e40749..89fcea183081c3d4ec9db86789055ba465d88fc3 100644
+--- a/src/dxvk/shaders/rtx/algorithm/geometry_resolver.slangh
++++ b/src/dxvk/shaders/rtx/algorithm/geometry_resolver.slangh
+@@ -119,6 +119,7 @@ GeometryResolverState geometryResolverStateCreateEmpty(u16vec2 pixelCoordinate)
+   geometryResolverState.performPSTR = false;
+   geometryResolverState.reflectionSelectedIntegrationSurface = false;
+   geometryResolverState.decalEncountered = false;
++  geometryResolverState.roomSkip = 0.0f;
+   geometryResolverState.useAlternateDisocclusionThreshold = false;
+   geometryResolverState.pomOpaqueSurfaceEncountered = false;
+   geometryResolverState.isWaterShorelineSurface = false;
+@@ -1743,11 +1744,13 @@ void geometryResolverVertex(
+   // between the origin and the hit point can be accumulated in advance.
+ 
+   Ray unorderedResolveRay;
+-  unorderedResolveRay.origin = geometryResolverState.origin;
++  const float roomSkip = geometryResolverState.roomSkip;
++  geometryResolverState.roomSkip = 0.0f;
++  unorderedResolveRay.origin = geometryResolverState.origin + geometryResolverState.direction * roomSkip;
+   unorderedResolveRay.coneRadius = geometryResolverState.coneRadius;
+   unorderedResolveRay.spreadAngle = cb.screenSpacePixelSpreadHalfAngle;
+   unorderedResolveRay.direction = geometryResolverState.direction;
+-  unorderedResolveRay.tMax = rayHitInfo.hasHit ? rayHitInfo.hitDistance * kUnorderedResolveRayLengthening : floatMax;
++  unorderedResolveRay.tMax = rayHitInfo.hasHit ? min(rayHitInfo.hitDistance * kUnorderedResolveRayLengthening, rayHitInfo.hitDistance + kForkRoomUnorderedReach) - roomSkip : floatMax;
+ 
+   uint numUnorderedInteractions = 0;
+   uint8_t unorderedRayMask = convertPrimaryRayMaskToUnordered(geometryResolverState.rayMask, OBJECT_MASK_ALL_UNORDERED);
+@@ -1766,7 +1769,9 @@ void geometryResolverVertex(
+   uint4 decalMemory = 0;
+   vec3 decalEmissiveRadiance = vec3(0.0f);
+   int surfaceIndex = -1;
+-  float nearestContributorDistance;
++  float nearestContributorDistance = floatMax;
++  // IV6: nothing see-through of that kind stands in the rooms and in the window layer under the map, and nothing is left to gather in a section shorter than the one to skip
++  if (unorderedResolveRay.tMax > 0.0f && unorderedResolveRay.origin.z > kForkRoomBelowMap)
+   resolveVertexUnorderedParticles<
+     GBUFFER_RAY_FLAGS>(
+     resolveMode, unorderedResolveRay,
+@@ -2220,9 +2225,21 @@ void geometryResolverVertex(
+ 
+       // Create a ray from the Reflection PSR material sample
+ 
++      // Fork (GTA IV water, 2026-11-14): a mirror ray off a wave facet seen at a grazing angle can point below the horizon
++      // and tunnel into the next wave; through the murky water it came back as an olive, blurred glow instead of the
++      // reflected city. Animated water seen from above (world +Z up, as the water mesh) keeps its reflection rays above
++      // the horizontal plane, mirrored back up like the neighbouring wave's face would send them.
++      vec3 psrrDirection = surfaceMaterialInteractionReflectionPSRSample.inputDirection;
++      if (polymorphicSurfaceMaterialInteraction.isAnimatedWater != 0 && !geometryResolverState.insideMedium &&
++          surfaceInteraction.geometryNormal.z > 0.7f && psrrDirection.z < 0.03f)
++      {
++        psrrDirection.z = max(abs(psrrDirection.z), 0.03f);
++        psrrDirection = normalize(psrrDirection);
++      }
++
+       // Note: Penetrate surface flag always known to be false for reflection events.
+       const Ray sampledRay = rayCreateDirection(
+-        rayInteraction, surfaceInteraction, ray, surfaceMaterialInteractionReflectionPSRSample.inputDirection, false);
++        rayInteraction, surfaceInteraction, ray, psrrDirection, false);
+ 
+       vec4 vectorTransform = quaternionMultiply(geometryResolverState.accumulatedRotation, surfaceMaterialInteractionReflectionPSRSample.vectorTransform, true);
+       
+@@ -2481,11 +2498,13 @@ void geometryPSRResolverVertex(
+   // between the origin and the hit point can be accumulated in advance.
+ 
+   Ray unorderedResolveRay;
+-  unorderedResolveRay.origin = geometryPSRResolverState.origin;
++  const float roomSkip = geometryPSRResolverState.roomSkip;
++  geometryPSRResolverState.roomSkip = 0.0f;
++  unorderedResolveRay.origin = geometryPSRResolverState.origin + geometryPSRResolverState.direction * roomSkip;
+   unorderedResolveRay.coneRadius = geometryPSRResolverState.coneRadius;
+   unorderedResolveRay.spreadAngle = cb.screenSpacePixelSpreadHalfAngle;
+   unorderedResolveRay.direction = geometryPSRResolverState.direction;
+-  unorderedResolveRay.tMax = rayHitInfo.hasHit ? rayHitInfo.hitDistance * kUnorderedResolveRayLengthening : floatMax;
++  unorderedResolveRay.tMax = rayHitInfo.hasHit ? min(rayHitInfo.hitDistance * kUnorderedResolveRayLengthening, rayHitInfo.hitDistance + kForkRoomUnorderedReach) - roomSkip : floatMax;
+ 
+   uint numUnorderedInteractions = 0;
+   uint8_t unorderedRayMask = convertPrimaryRayMaskToUnordered(geometryPSRResolverState.rayMask, OBJECT_MASK_ALL_UNORDERED);
+@@ -2494,7 +2513,8 @@ void geometryPSRResolverVertex(
+   
+   uint4 decalMemory = 0;
+   vec3 decalEmissiveRadiance = vec3(0.0f);
+-  int surfaceIndex;
++  int surfaceIndex = -1;
++  if (unorderedResolveRay.tMax > 0.0f && unorderedResolveRay.origin.z > kForkRoomBelowMap)
+   resolveVertexUnordered<RAY_FLAG_CULL_OPAQUE, true, true>(
+     resolveMode, unorderedResolveRay,
+     unorderedRayMask, geometryPSRResolverState.portalSpace,
+@@ -3649,6 +3669,7 @@ void geometryPSRResolverPass(ivec2 pixelCoordinate) {
+   geometryPSRResolverState.continuePSRResolving = true;
+   geometryPSRResolverState.isViewModelSurface = false;
+   geometryPSRResolverState.decalEncountered = false;
++  geometryPSRResolverState.roomSkip = 0.0f;
+   geometryPSRResolverState.isTransmissionPSR = push.isTransmissionPSR;
+   geometryPSRResolverState.pomOpaqueSurfaceEncountered = false;
+ 
+diff --git a/src/dxvk/shaders/rtx/algorithm/geometry_resolver_state.slangh b/src/dxvk/shaders/rtx/algorithm/geometry_resolver_state.slangh
+index d9c01eb9fc201cac6cba9e7b71b8d29343eff115..5e6db671be1b8060c93ae8986c2b100218c967b5 100644
+--- a/src/dxvk/shaders/rtx/algorithm/geometry_resolver_state.slangh
++++ b/src/dxvk/shaders/rtx/algorithm/geometry_resolver_state.slangh
+@@ -44,9 +44,12 @@ struct GeometryResolverState : IBasePayloadState
+   f16vec4 _accumulatedRotation;
+   float accumulatedHitDistance;
+   
+-  f16vec3 _direction;
++  // IV6: full precision. The solid ray from the camera runs with 32 bits (resolve_expanded.slangh), the see-through things along it with this copy:
++  // in 16 bits the two parted by up to 5 mm at 18 m, so the lit pane behind the plate of a room window came through in rings (Snow1009).
++  vec3 _direction;
+   f16vec3 attenuation;
+   uint8_t _rayMask;
++  float16_t _roomSkip;
+ 
+   // Property to get pixel coordinate
+   property u16vec2 pixelCoordinate
+@@ -65,6 +68,13 @@ struct GeometryResolverState : IBasePayloadState
+     set { _origin = newValue; }
+   }
+ 
++  // IV6: see roomSkip in resolve.h
++  property float roomSkip
++  {
++    get { return _roomSkip; }
++    set { _roomSkip = float16_t(newValue); }
++  }
++
+   property float coneRadius
+   {
+     get { return _coneRadius; }
+@@ -80,7 +90,7 @@ struct GeometryResolverState : IBasePayloadState
+   property vec3 direction
+   {
+     get { return _direction; }
+-    set { _direction = f16vec3(newValue); }
++    set { _direction = newValue; }
+   }
+ 
+   property uint8_t rayMask 
+@@ -227,10 +237,11 @@ struct GeometryPSRResolverState : IBasePayloadState
+   float accumulatedHitDistance;
+   uint mediumMaterialIndex;
+   
+-  f16vec3 _direction;
++  vec3 _direction;
+   uint8_t _rayMask;
+   uint8_t bounceIteration;
+   f16vec3 attenuation;
++  float16_t _roomSkip;
+ 
+   // Property to get pixel coordinate
+   property u16vec2 pixelCoordinate
+@@ -255,6 +266,13 @@ struct GeometryPSRResolverState : IBasePayloadState
+     set { _origin = newValue; }
+   }
+ 
++  // IV6: see roomSkip in resolve.h
++  property float roomSkip
++  {
++    get { return _roomSkip; }
++    set { _roomSkip = float16_t(newValue); }
++  }
++
+   property float coneRadius
+   {
+     get { return _coneRadius; }
+@@ -270,7 +288,7 @@ struct GeometryPSRResolverState : IBasePayloadState
+   property vec3 direction
+   {
+     get { return _direction; }
+-    set { _direction = f16vec3(newValue); }
++    set { _direction = newValue; }
+   }
+ 
+   property uint8_t rayMask 
+diff --git a/src/dxvk/shaders/rtx/algorithm/path_state.slangh b/src/dxvk/shaders/rtx/algorithm/path_state.slangh
+index 10451292b37128d93e3b9a531ac4d1081209adc4..97248cf397e568ab7a07f57510234e5ae84238c2 100644
+--- a/src/dxvk/shaders/rtx/algorithm/path_state.slangh
++++ b/src/dxvk/shaders/rtx/algorithm/path_state.slangh
+@@ -342,6 +342,13 @@ struct PathState : IBasePayloadState
+     set { _origin = newValue; }
+   }
+ 
++  // IV6: only camera rays step past the lit panes of the game
++  property float roomSkip
++  {
++    get { return 0.0f; }
++    set { }
++  }
++
+   property float coneRadius
+   {
+     get { return _coneRadius; }
+diff --git a/src/dxvk/shaders/rtx/algorithm/resolve.h b/src/dxvk/shaders/rtx/algorithm/resolve.h
+index 527eabb3cc402016b93224234d7e5d58ac6b2242..80aed85d741b65614e020b22180eb99cf55d5c8c 100644
+--- a/src/dxvk/shaders/rtx/algorithm/resolve.h
++++ b/src/dxvk/shaders/rtx/algorithm/resolve.h
+@@ -75,6 +75,8 @@ interface IBasePayloadState
+   property bool continueResolving { get; set; }
+   property bool directionAltered { get; set; }
+   property vec4 accumulatedRotation { get; set; }
++  // IV6: length of the coming section of the ray in which see-through things are not gathered (rtx_fork_room_window.slangh)
++  property float roomSkip { get; set; }
+ 
+ #ifdef RAY_PIPELINE
+   // Returns if the caller should reorder before invokeHitObject, along with coherence hints to use
+diff --git a/src/dxvk/shaders/rtx/algorithm/resolve.slangh b/src/dxvk/shaders/rtx/algorithm/resolve.slangh
+index 7ceb43af5488ed3c2065e0d96e85fff903029e3c..87fe50379a0968f6f0ea8473686ab1658160ad7b 100644
+--- a/src/dxvk/shaders/rtx/algorithm/resolve.slangh
++++ b/src/dxvk/shaders/rtx/algorithm/resolve.slangh
+@@ -38,6 +38,7 @@
+ #include "rtx/algorithm/rtx_fork_water_shore.slangh"
+ #include "rtx/algorithm/rtx_fork_transmission_origin.slangh"
+ #include "rtx/algorithm/rtx_fork_candidates.slangh"
++#include "rtx/algorithm/rtx_fork_room_window.slangh"
+ 
+ #ifndef GBUFFER_FEATURE_OBJECT_PICKING
+ #define GBUFFER_FEATURE_OBJECT_PICKING 1
+@@ -472,9 +473,28 @@ void resolveVertex<T: IBasePayloadState>(
+   {
+     const OpaqueSurfaceMaterial opaqueSurfaceMaterial = opaqueSurfaceMaterialCreate(memoryPolymorphicSurfaceMaterial);
+ 
++    // IV6: a window with a room behind it, the ray goes on in the room
++    if ((opaqueSurfaceMaterial.d3dModifierFlags & D3D_OPAQUE_MODIFIER_ROOM_WINDOW) != 0 && resolveVertexState.continueResolving &&
++        forkRoomWindowEnter(surfaceInteraction, resolveVertexState))
++    {
++      resolveVertexState.decalEncountered = false;
++      return;
++    }
++
+     OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteraction =
+       opaqueSurfaceMaterialInteractionCreate(opaqueSurfaceMaterial, surface, surfaceInteraction, rayInteraction);
+ 
++    // IV6: see-through cloth with baked light in a window: nothing to light, so it is simply laid over what is behind it
++    if ((opaqueSurfaceMaterial.d3dModifierFlags & D3D_OPAQUE_MODIFIER_ROOM_LIGHT) != 0 && !surface.isFullyOpaque &&
++        opaqueSurfaceMaterialInteraction.opacity < 0.98f && resolveVertexState.continueResolving)
++    {
++      const float cloth = opaqueSurfaceMaterialInteraction.opacity;
++      emissiveRadiance += radianceAttenuation * cloth * opaqueSurfaceMaterialInteraction.emissiveRadiance;
++      radianceAttenuation *= 1.0f - cloth;
++      resolveVertexFinalContinue(ray, surfaceInteraction, teleport, teleportMatrix, resolveVertexState);
++      return;
++    }
++
+     // Blend any decal(s) that happened before this interaction
+     if (decalMaterialBlending && resolveVertexState.decalEncountered)
+     {
+diff --git a/src/dxvk/shaders/rtx/algorithm/rtx_fork_room_window.slangh b/src/dxvk/shaders/rtx/algorithm/rtx_fork_room_window.slangh
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7532bc4be128611aff268b9fe8c4ab0efe797fb
+--- /dev/null
++++ b/src/dxvk/shaders/rtx/algorithm/rtx_fork_room_window.slangh
+@@ -0,0 +1,111 @@
++#pragma once
++
++// rtx_fork_room_window.slangh - IV6. A window of a painted house wall that shows a room which really is there.
++// The rooms stand once each, far below the map. The pane of a window is a flat piece of mesh in front of the wall whose
++// texture coordinates say where behind it a camera ray goes on: u = x of the place, v = row * 16 + height over the floor of the row,
++// 8 more when the pane stands at the back of the window layer (the ray then starts 30 cm inside the room).
++// A pane with v below zero sends the ray straight down to a second front of the house, 600 m lower: there stand only
++// reveals, curtains and sills, each window with one more pane behind them.
++// A room is seen from its open side: x to the right as seen from the street, y into the room, z up. So one room serves
++// any number of windows, each with its own part of it, and no room can cut into the one next door.
++// Only camera rays (and their mirror images) go through; for all others the pane is a dull dark plate.
++// v below -1.5 is something else: a plate 5 mm in front of a lit pane the game itself hangs before a window that has a room.
++// That lit pane is one of the see-through things that are gathered along each section of a ray. Behind the plate a camera ray
++// gathers nothing for 11 mm (roomSkip), so it does not see the lit pane; all solid things it meets as ever, nothing is stepped over.
++// (r8 moved the ray 11 mm on instead: it came out inside of jambs and frames, the sky under the map stood there as a white line.)
++// Every other ray finds the lit pane as before, so it is still there in reflections and in the light on the street.
++// v below -2.5: the plate half a millimetre behind the lit pane, which only keeps its back from shining on our glass.
++
++static const vec3 kForkRoomOrigin = vec3(0.0f, 0.0f, -300.0f);
++static const float kForkRoomRowDepth = 24.0f;
++static const float kForkRoomRowCode = 16.0f;
++static const float kForkRoomLayerDepth = 0.30f;
++static const float kForkRoomLayerDrop = 600.0f;
++// See-through things are gathered up to a little behind each hit: never as far as the lit pane behind the plate (5 mm)
++static const float kForkRoomUnorderedReach = 0.003f;
++// Everything of the map lies above this, the rooms and the second front of the houses below
++static const float kForkRoomBelowMap = -200.0f;
++#ifdef RAY_TRACING_PRIMARY_RAY
++// IV6: half a millimetre came out under the snow on a sill where a plate stands in it: two thin lines, glowing by night (Snow1009). Shorter than the rounding of a place is harmless, the plate is then met twice
++static const float kForkRoomStepOver = 0.00015f;
++#else
++static const float kForkRoomStepOver = 0.001f;
++#endif
++// IV6: a place on the map is only good to about an eighth of a millimetre (a quarter beyond 2 km), so in columns of points the ray came out before the plate again, met it over and over until its turns were used up, and the plate
++// itself stood there, dark by day and with the lamps' light on it by night (Snow1170, Snow1172, police house at 2 m). A plate met again after less than this is passed with a long step
++static const float kForkRoomMetAgain = 0.0005f;
++static const float kForkRoomStepAgain = 0.0009f;
++// IV6: v between -2.4 and -2.1: the same plate before a night pane the game draws solid (41,881 windows; round office, Snow1175). The ray does not gather it, it ends on it. u: how far to step, just past the pane (6 to 12 mm)
++static const float kForkRoomSolidFrom = -2.4f;
++static const float kForkRoomSolidTo = -2.1f;
++static const float kForkRoomSkip = 0.011f;
++// From behind (mirrored in our glass) the lit pane starts half a millimetre after the plate at its back: the step ends right on it (r9b, night: its picture stood in the glass)
++static const float kForkRoomSkipBack = 0.004f;
++
++bool forkRoomWindowEnter<T : IBasePayloadState>(SurfaceInteraction surfaceInteraction, inout T resolveVertexState)
++{
++  if (surfaceInteraction.textureCoordinates.y < -1.5f)
++  {
++    const float slope = max(abs(dot(surfaceInteraction.geometryNormal, resolveVertexState.direction)), 0.02f);
++    const vec3 way = surfaceInteraction.position - resolveVertexState.origin;
++#ifdef RAY_TRACING_PRIMARY_RAY
++    const bool solidPane = surfaceInteraction.textureCoordinates.y > kForkRoomSolidFrom && surfaceInteraction.textureCoordinates.y < kForkRoomSolidTo;
++#else
++    const bool solidPane = false;
++#endif
++    const float stepOver = solidPane ? clamp(float(surfaceInteraction.textureCoordinates.x), 0.0f, 0.02f) : dot(way, way) < kForkRoomMetAgain * kForkRoomMetAgain / (slope * slope) ? kForkRoomStepAgain : kForkRoomStepOver;
++    resolveVertexState.origin = surfaceInteraction.position + resolveVertexState.direction * (stepOver / slope);
++#ifdef RAY_TRACING_PRIMARY_RAY
++    resolveVertexState.roomSkip = (surfaceInteraction.textureCoordinates.y < -2.5f ? kForkRoomSkipBack : kForkRoomSkip) / slope;
++#endif
++    return true;
++  }
++
++#ifdef RAY_TRACING_PRIMARY_RAY
++  if (surfaceInteraction.textureCoordinates.y < -0.5f)
++  {
++    resolveVertexState.origin = surfaceInteraction.position - vec3(0.0f, 0.0f, kForkRoomLayerDrop);
++    return true;
++  }
++
++  // The wall is upright: its direction into the house on the level, and to the right of it
++  vec2 inward = -surfaceInteraction.geometryNormal.xy;
++  const float inwardLength = length(inward);
++
++  if (inwardLength < 0.5f)
++  {
++    return false;
++  }
++
++  inward /= inwardLength;
++
++  if (dot(inward, resolveVertexState.direction.xy) < 0.0f)
++  {
++    inward = -inward;
++  }
++
++  const vec2 right = vec2(inward.y, -inward.x);
++  const vec3 d = resolveVertexState.direction;
++  const float row = floor(surfaceInteraction.textureCoordinates.y / kForkRoomRowCode);
++  float height = surfaceInteraction.textureCoordinates.y - row * kForkRoomRowCode;
++  const bool behindLayer = height >= 0.5f * kForkRoomRowCode;
++
++  if (behindLayer)
++  {
++    height -= 0.5f * kForkRoomRowCode;
++  }
++
++  resolveVertexState.origin = kForkRoomOrigin + vec3(
++    surfaceInteraction.textureCoordinates.x, row * kForkRoomRowDepth + (behindLayer ? kForkRoomLayerDepth : 0.0f), height);
++  resolveVertexState.direction = normalize(vec3(dot(d.xy, right), dot(d.xy, inward), d.z));
++
++  // Rotation from the room back to the street, for normals and movement
++  const float halfAngle = 0.5f * atan2(right.y, right.x);
++  resolveVertexState.accumulatedRotation = quaternionMultiply(
++    resolveVertexState.accumulatedRotation, vec4(0.0f, 0.0f, sin(halfAngle), cos(halfAngle)), true);
++
++  return true;
++#else
++  return false;
++#endif
++}
+diff --git a/src/dxvk/shaders/rtx/concept/surface_material/opaque_surface_material_interaction.slangh b/src/dxvk/shaders/rtx/concept/surface_material/opaque_surface_material_interaction.slangh
+index a220575e838d4ce953611d7516e4df029107f536..5294e027353dc70cf7d27a343960912eb95d6589 100644
+--- a/src/dxvk/shaders/rtx/concept/surface_material/opaque_surface_material_interaction.slangh
++++ b/src/dxvk/shaders/rtx/concept/surface_material/opaque_surface_material_interaction.slangh
+@@ -596,6 +596,9 @@ OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteractionCreate(
+   const bool d3dModVehicleDecalDirt = opaqueSurfaceMaterial.d3dModifierFlags & D3D_OPAQUE_MODIFIER_VEHICLE_DECAL_DIRT;
+   const bool d3dModGlobalUvModifier = opaqueSurfaceMaterial.d3dModifierFlags & D3D_OPAQUE_MODIFIER_GLOBAL_UV_MODIFIER;
+ 
++  // IV6 baked rooms: what a corner has of the day and of each lamp (red day, green ceiling lamp, blue small lamp, alpha television)
++  const vec4 roomLightShare = surfaceInteraction.vertexColor;
++
+   if (d3dModRemVertexColorKeepAlpha)
+   {
+     surfaceInteraction.vertexColor.rgb = f16vec3(1.0);
+@@ -827,6 +830,27 @@ OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteractionCreate(
+     emissiveColor = gammaToLinear(emissiveColor);
+   }
+   
++  // IV6: a room with baked light. What it shows is colour times light, nothing is left for the path tracer to do, so there is no noise
++  const bool d3dModRoomLight = opaqueSurfaceMaterial.d3dModifierFlags & D3D_OPAQUE_MODIFIER_ROOM_LIGHT;
++  if (d3dModRoomLight)
++  {
++    const vec4 lights = emissiveColorLoaded ? emissiveColorSample * emissiveColorSample * 4.0f : vec4(0.0f, 1.0f, 0.0f, 0.0f);
++    const uint packedWeights = uint(opaqueSurfaceMaterial.d3dData0) | (uint(opaqueSurfaceMaterial.d3dData1) << 16);
++    vec4 weights = vec4(packedWeights & 0xFF, (packedWeights >> 8) & 0xFF, (packedWeights >> 16) & 0xFF, packedWeights >> 24) * (1.0f / 127.5f);
++    weights *= weights * roomLightShare;
++    const vec3 light = lights.g * weights.x +
++      lights.a * weights.y * opaqueSurfaceMaterial.albedoOpacityConstant.rgb +
++      lights.r * weights.z * vec3(1.34f, 0.88f, 0.46f) +
++      lights.b * weights.w * vec3(0.50f, 0.74f, 1.25f);
++    emissiveColor = (albedoOpacityLoaded ? albedoOpacitySample.rgb * albedoOpacitySample.rgb : vec3(0.5f)) * light;
++
++    // Heavy curtains: 2, 4, 6 or 8 more on the first texture coordinate (the pictures repeat) is another cloth
++    const float dye = surfaceInteraction.textureCoordinates.x;
++    emissiveColor *= dye < 1.5f ? vec3(1.0f) : dye < 3.5f ? vec3(0.55f, 0.16f, 0.13f) : dye < 5.5f ? vec3(0.20f, 0.27f, 0.42f) :
++      dye < 7.5f ? vec3(0.33f, 0.38f, 0.22f) : vec3(0.95f, 0.85f, 0.68f);
++    albedo = vec3(0.0f);
++  }
++
+   // Apply material modifiers/overrides
+   albedo = saturate(albedo * cb.opaqueMaterialArgs.albedoScale + cb.opaqueMaterialArgs.albedoBias);
+   
+@@ -929,6 +953,11 @@ OpaqueSurfaceMaterialInteraction opaqueSurfaceMaterialInteractionCreate(
+     
+   metallic = saturate(metallic * cb.opaqueMaterialArgs.metallicScale + cb.opaqueMaterialArgs.metallicBias);
+ 
++  if (d3dModRoomLight)
++  {
++    metallic = 1.0f;
++  }
++
+   // Transform to desired Opaque Material Interaction values
+ 
+   opaqueSurfaceMaterialInteraction.shadingNormal = getBentNormal(surfaceInteraction.geometryNormal, normal, -minimalRayInteraction.viewDirection);
+diff --git a/src/dxvk/shaders/rtx/concept/surface_material/rtx_fork_wetness.slangh b/src/dxvk/shaders/rtx/concept/surface_material/rtx_fork_wetness.slangh
+index 59eb6ec0855a7ee03c8cc77a4bd8273bcbf7e38f..0ff3f55990f23e44341240d13cfa23d98b51b1f4 100644
+--- a/src/dxvk/shaders/rtx/concept/surface_material/rtx_fork_wetness.slangh
++++ b/src/dxvk/shaders/rtx/concept/surface_material/rtx_fork_wetness.slangh
+@@ -415,6 +415,233 @@ vec3 forkWetnessWindRipples(vec2 xy, float cameraDistance)
+   return vec3(-slope * (cb.wetRippleStrength * envelope), 0.0f);
+ }
+ 
++vec3 forkSweatHash3(vec3 p)
++{
++  p = fract(p * vec3(0.1031f, 0.1030f, 0.0973f));
++  p += dot(p, p.yxz + 33.33f);
++  return fract((p.xxy + p.yxx) * p.zyx);
++}
++
++// Sweat beads: small glossy domes on the skin, laid out in texture space so they stay glued to the skin while the body
++// moves (skinned peds carry their rotation in the bones, so object space would swim). More cells hold a bead as the
++// sweat rises; some grow heavy and run down (along the texture direction that points down in the world), then reform.
++// GTA IV ped skin textures span about 0.3 m per texture unit on the head, so a 0.016 cell is about 5 mm.
++void forkSweatBeads(Surface surface, SurfaceInteraction surfaceInteraction, float sweat, inout float roughness, inout vec3 normal)
++{
++  const float cell = 0.032f; // ~1 cm: drops are sparse
++  const vec2 p = surfaceInteraction.textureCoordinates / cell;
++  const vec2 base = floor(p);
++  const float time = float(cb.frameIdx) * (1.0f / 60.0f);
++  const vec3 t = normalize(surfaceInteraction.geometryTangent);
++  const vec3 b = normalize(surfaceInteraction.geometryBitangent);
++
++  // texture direction that runs down the body in the world
++  vec2 down = vec2(-t.z, -b.z);
++  down = length(down) > 0.05f ? normalize(down) : vec2(0.0f, 1.0f);
++
++  float bead = 0.0f;
++  vec2 tilt = vec2(0.0f);
++
++  for (int y = -2; y <= 2; ++y)
++  {
++    for (int x = -2; x <= 2; ++x)
++    {
++      const vec2 c = base + vec2(float(x), float(y));
++      const vec3 r = forkSweatHash3(vec3(c, 17.13f));
++      if (r.x > sweat * 0.45f)
++      {
++        continue; // no drop in this cell at this sweat level
++      }
++
++      const vec3 r2 = forkSweatHash3(vec3(c, 91.7f));
++      vec2 centre = c + 0.25f + 0.5f * r2.xy;
++      const float radius = lerp(0.1f, 0.24f, r.y) * lerp(0.85f, 1.15f, sweat); // ~1 - 2.5 mm
++
++      // heavy beads run down a few cells, stretched slightly along the run, then a new one forms on top
++      vec2 d = p - centre;
++      if (r.z < 0.15f * sweat)
++      {
++        const float run = fract(time * lerp(0.03f, 0.08f, r2.z) + r2.x);
++        d -= down * (run * 2.5f);
++        const float along = dot(d, down);
++        d += down * along * -0.35f; // a little longer than wide
++      }
++
++      const float dist = length(d);
++      if (dist < radius)
++      {
++        const float k = 1.0f - dist / radius;
++        if (k > bead)
++        {
++          bead = k;
++          tilt = d / radius;
++        }
++      }
++    }
++  }
++
++  if (bead > 0.0f)
++  {
++    // soft dome of water: the normal leans gently away from the centre (no dark rim), the surface turns glossy
++    const float edge = smoothstep(0.0f, 0.45f, bead);
++    normal = normalize(normal + (t * tilt.x + b * tilt.y) * (0.45f * edge));
++    roughness = lerp(roughness, 0.06f, edge);
++  }
++}
++
++float forkBodyBand(float v, float a, float b, float soft)
++{
++  return smoothstep(a - soft, a + soft, v) * (1.0f - smoothstep(b - soft, b + soft, v));
++}
++
++// Characters (GTA IV body_wetness.cpp): rain soak and sweat with their own per draw values. Unlike the world layers
++// vertical surfaces get wet too. Positions are relative to the instance origin (the ped root, about the pelvis) with
++// world Z up; the player's heading turns the sweat regions with the body.
++//  rain  - head, shoulders and anything facing up first, spreading down the body as the soak rises
++//  sweat - spine and upper back, chest, armpits, the back of the waistband and the face, growing out of noise edged masks
++void forkApplyBodyWetness(
++  Surface surface, SurfaceInteraction surfaceInteraction, bool fullDetail,
++  float rain, float sweat, float heading01, bool raindrops, bool halfDensity,
++  inout float roughness, inout vec3 normal, inout vec3 albedo)
++{
++  const vec3 origin = vec3(surface.objectToWorld[0].w, surface.objectToWorld[1].w, surface.objectToWorld[2].w);
++  const vec3 rel = surfaceInteraction.position - origin;
++  const float h = rel.z;
++  const float nz = surfaceInteraction.geometryNormal.z;
++
++  // calibration view (rain and sweat both forced to 1): 10 cm height bands, red = whole metres up, green = tenths,
++  // blue marks the band every 2 cm inside it
++  if (rain > 0.9f && sweat > 0.9f)
++  {
++    // sweat regions: forehead red, upper lip blue, temples green, the rest of the T-zone yellow, 2 cm grey stripes
++    const float a = heading01 * 6.2831853f;
++    const vec2 fwd = vec2(-sin(a), cos(a));
++    const vec3 nw = surfaceInteraction.geometryNormal;
++    const float facing = length(nw.xy) > 0.15f ? dot(normalize(nw.xy), fwd) : 0.0f;
++    const float front = 1.0f; // head skin above the eyes is the face: no heading needed
++    const float side = step(-0.2f, nw.z) * 0.8f;
++    const float forehead = forkBodyBand(h, 0.705f, 0.785f, 0.01f) * front;
++    const float upperLip = forkBodyBand(h, 0.643f, 0.668f, 0.005f) * front;
++    const float tz = forkBodyBand(h, 0.66f, 0.71f, 0.008f) * step(0.6f, length(nw.xy));
++    const float temples = forkBodyBand(h, 0.67f, 0.78f, 0.012f) * side;
++    // dim 10 cm colour scale (8 colours, repeating every 80 cm) with the sweat zones painted white on top
++    const int band = int(floor(h * 10.0f + 100.0f)) % 8;
++    vec3 scale = vec3(1, 0, 0);
++    if (band == 1) scale = vec3(1, 0.5, 0); else if (band == 2) scale = vec3(1, 1, 0); else if (band == 3) scale = vec3(0, 1, 0);
++    else if (band == 4) scale = vec3(0, 1, 1); else if (band == 5) scale = vec3(0, 0, 1); else if (band == 6) scale = vec3(1, 0, 1); else if (band == 7) scale = vec3(1, 1, 1);
++    const float line = step(0.12f, fract(h * 50.0f));
++    const float zone = saturate(forehead + tz + temples + upperLip);
++    albedo = lerp(scale * (0.2f + 0.3f * line), vec3(1.0f), zone);
++    roughness = 0.9f;
++    return;
++  }
++
++  const float spread = smoothstep(0.25f, 1.0f, rain);
++  const float facing = smoothstep(-0.35f, 0.55f, nz);
++  const float height = smoothstep(-1.1f, 0.6f, h);
++  float rainMask = lerp(facing * height, 1.0f, spread);
++  rainMask *= lerp(0.6f, 1.0f, smoothstep(-0.8f, 0.2f, nz)); // undersides stay drier
++  float wet = rain * saturate(rainMask * 1.15f);
++
++  // sweat arrives on skin draws only (the mod sends 0 for clothes and hair): a damp sheen plus beads
++  if (sweat > 0.0f)
++  {
++    // GTA 6 style: an oily sheen over the exposed skin that builds with the sweat, broken up by wet streaks that run
++    // down the body (texture space, along the direction that points down in the world) and slowly flow
++    const vec2 uv = surfaceInteraction.textureCoordinates;
++    const vec3 t = normalize(surfaceInteraction.geometryTangent);
++    const vec3 b = normalize(surfaceInteraction.geometryBitangent);
++    vec2 down = vec2(-t.z, -b.z);
++    down = length(down) > 0.05f ? normalize(down) : vec2(0.0f, 1.0f);
++    const vec2 across = vec2(down.y, -down.x);
++    const float time = float(cb.frameIdx) * (1.0f / 60.0f);
++
++    const float u = dot(uv, across);
++    const float v = dot(uv, down);
++    // thin streaks: high frequency across, low along, drifting down; a second octave breaks them into rivulets
++    const float streakA = forkWetnessNoise4(vec2(u * 55.0f, v * 7.0f - time * 0.06f), 1.0f, 131.0f).x * 0.5f + 0.5f;
++    const float streakB = forkWetnessNoise4(vec2(u * 120.0f, v * 16.0f - time * 0.11f), 1.0f, 137.0f).x * 0.5f + 0.5f;
++    // organic wet blotches (two octaves) that spread as the sweat builds: at full sweat almost all skin is covered
++    const float blotchA = forkWetnessNoise4(uv * 7.0f, 1.0f, 149.0f).x * 0.5f + 0.5f;
++    const float blotchB = forkWetnessNoise4(uv * 19.0f, 1.0f, 157.0f).x * 0.5f + 0.5f;
++    const float blotch = blotchA * 0.7f + blotchB * 0.3f;
++    const float streak = smoothstep(0.55f, 0.85f, streakA * 0.65f + streakB * 0.35f);
++
++    // where sweat shows on a real face (heights above the ped origin at the feet; the face spans ~1.60 - 1.86 m):
++    // the T-zone (forehead, nose, upper lip) glistens first, cheeks later, hands only lightly; beads gather on the
++    // forehead and upper lip; heavy sweat runs from the forehead and temples down the sides of the face
++    const float a = heading01 * 6.2831853f;
++    const vec2 fwd = vec2(-sin(a), cos(a));
++    const vec3 nw = surfaceInteraction.geometryNormal;
++    const float facing = length(nw.xy) > 0.15f ? dot(normalize(nw.xy), fwd) : 0.0f;
++    const float front = 1.0f; // head skin above the eyes is the face: no heading needed
++    const float side = step(-0.2f, nw.z) * 0.8f;
++    const float head = smoothstep(0.38f, 0.46f, h);
++    const float forehead = forkBodyBand(h, 0.705f, 0.785f, 0.01f) * front;
++    const float upperLip = forkBodyBand(h, 0.643f, 0.668f, 0.005f) * front;
++    const float tzone = saturate(forehead + upperLip + forkBodyBand(h, 0.66f, 0.71f, 0.008f) * step(0.6f, length(nw.xy)));
++    const float temples = forkBodyBand(h, 0.67f, 0.78f, 0.012f) * side;
++
++    const float coverage = smoothstep(1.0f - sweat * 1.1f, 1.0f - sweat * 1.1f + 0.25f, blotch);
++    const float region = lerp(0.35f, lerp(0.6f, 1.0f, tzone), head);   // hands 0.35, face 0.6, T-zone 1
++    const float s = sweat * region;
++    const float sheen = saturate(s * 0.55f + coverage * s * 0.6f);
++    // drips only on the face, starting at the forehead / temples and running down from there at heavy sweat
++    const float dripZone = head * saturate(temples + forehead + smoothstep(0.78f, 0.58f, h) * side * 0.6f);
++    const float streaks = streak * smoothstep(0.55f, 0.95f, sweat) * dripZone;
++
++    // beads on the forehead and upper lip once the sweat is moderate
++    if (fullDetail && sweat > 0.4f && (forehead + upperLip) > 0.05f)
++    {
++      const float cameraDistance = length(surfaceInteraction.position - cameraGetWorldPosition(cb.camera));
++      if (cameraDistance <= 5.0f)
++      {
++        forkSweatBeads(surface, surfaceInteraction, saturate((sweat - 0.4f) / 0.6f) * saturate(forehead + upperLip * 0.8f), roughness, normal);
++      }
++    }
++
++    // skin materials start rough (0.5 - 0.8): pull towards an absolute wet gloss instead of scaling
++    const float roughnessSkin = roughness;
++    roughness = lerp(roughness, 0.2f, sheen);           // oily, glistening skin
++    roughness = lerp(roughness, 0.07f, streaks * 0.9f); // running sweat: almost a mirror
++    roughness = max(roughness, min(roughnessSkin, 0.06f));
++
++    // wet skin darkens a touch and gets richer; streaks bend the normal slightly so highlights break along them
++    const float wetSkin = saturate(sheen * 0.35f + streaks * 0.5f);
++    const float luminance = dot(albedo, vec3(0.2126f, 0.7152f, 0.0722f));
++    albedo = max(lerp(vec3(luminance), albedo, 1.0f + 0.12f * wetSkin) * (1.0f - 0.08f * wetSkin), vec3(0.0f));
++    if (fullDetail && streaks > 0.01f)
++    {
++      const float bulge = streak * (1.0f - streak) * 4.0f; // rises at the streak edges
++      normal = normalize(normal + (t * across.x + b * across.y) * (bulge * 0.12f * streaks));
++    }
++  }
++
++  if (wet <= 0.001f)
++  {
++    return;
++  }
++
++  const float roughnessDry = roughness;
++  roughness = saturate(roughness * (1.0f - 0.6f * wet));
++  roughness = max(roughness, min(roughnessDry, cb.wetMinRoughness));
++
++  const float luminanceDry = dot(albedo, vec3(0.2126f, 0.7152f, 0.0722f));
++  const float porosity = smoothstep(0.25f, 0.75f, roughnessDry) * lerp(0.6f, 1.0f, 1.0f - saturate(luminanceDry * 2.0f));
++  albedo *= 1.0f - cb.wetAlbedoDarkening * porosity * wet;
++  const float luminance = dot(albedo, vec3(0.2126f, 0.7152f, 0.0722f));
++  albedo = max(lerp(vec3(luminance), albedo, 1.0f + cb.wetSaturationBoost * wet), vec3(0.0f));
++
++  if (raindrops && fullDetail && rain > 0.05f)
++  {
++    const float cameraDistance = length(surfaceInteraction.position - cameraGetWorldPosition(cb.camera));
++    if (cameraDistance <= cb.wetRaindropDistance)
++    {
++      forkWetnessSurfaceRaindrops(surface, surfaceInteraction, 1.0f, halfDensity, 1.0f, 0.35f, roughness, normal);
++    }
++  }
++}
++
+ // Entry point. `fullDetail` false takes the base layer only (roughness scaling and floor, darkening).
+ void forkApplyD3DWetness(
+   OpaqueSurfaceMaterial opaqueSurfaceMaterial,
+@@ -452,6 +679,15 @@ void forkApplyD3DWetness(
+   const bool enableOcclusionCheck = wetnessFlags & (1u << 6);
+   const bool useSmoothOcclusion = wetnessFlags & (1u << 7);
+ 
++  // Characters: raindrop scale 10 (all 7 bits) without the global bit, with the puddle flag, on a moving surface.
++  // scalar = 1 - rain soak, zNormal = sweat, blendWidth = heading / 2pi
++  if ((packedBits2 & 0xFF) == 0x7F && enablePuddleLayer && !surface.isStatic)
++  {
++    forkApplyBodyWetness(surface, surfaceInteraction, fullDetail, saturate(1.0f - scalar), zNormal, blendWidth,
++                         useExpRaindrops, raindropsHalfDensity, roughness, normal, albedo);
++    return;
++  }
++
+   // Vertical walls get no wetness
+   const float originalNormalZ = surfaceInteraction.geometryNormal.z;
+   if (originalNormalZ <= 0.1f)
+diff --git a/src/dxvk/shaders/rtx/concept/surface_material/translucent_surface_material_interaction.slangh b/src/dxvk/shaders/rtx/concept/surface_material/translucent_surface_material_interaction.slangh
+index aecbf6865e076bdac3dbbc0526e87bbd39e32951..e113a4060534f5b386dddff7aad9b0c0a2b7236e 100644
+--- a/src/dxvk/shaders/rtx/concept/surface_material/translucent_surface_material_interaction.slangh
++++ b/src/dxvk/shaders/rtx/concept/surface_material/translucent_surface_material_interaction.slangh
+@@ -41,6 +41,177 @@ f16vec3 translucentSurfaceMaterialInteractionResolveTransmittanceColor(f16vec3 t
+   return gammaToLinear(transmittanceColor);
+ }
+ 
++// GTA IV fork: rain on steep glass (side and rear windows, shop windows), modelled on how rain sits on a real window:
++//  - beads: a dense field of small drops (0.2 - 1 mm) and fewer larger ones (up to ~3 mm), slightly irregular, each a
++//    steep lens (the path tracer refracts the scene through it). Drops land, sit for 10 - 40 s and go (merge, run off),
++//    so the field keeps renewing while it rains.
++//  - runners: in some columns a heavy drop runs down in a stop-and-go, slightly jagged path; it wipes the small drops
++//    out of its way and leaves a clear wet trail that slowly fills with new beads again.
++// Coordinates lie in the glass plane relative to the object's origin, so the pattern stays on a moving car.
++// Returns the world space normal offset to add.
++float forkGlassHash(vec2 p)
++{
++  p = fract(p * vec2(0.1031f, 0.1030f));
++  p += dot(p, p.yx + 33.33f);
++  return fract((p.x + p.y) * p.x);
++}
++
++// one bead layer: cells of `cellSize` metres, `chance` of a drop per cell, radius range in cells
++void forkGlassBeadLayer(vec2 p, float time, float cellSize, float chance, float rMin, float rMax, float seed,
++                        float wiped, inout float strongest, inout vec2 offset)
++{
++  const vec2 q = p / cellSize;
++  const vec2 base = floor(q);
++  for (int y = -1; y <= 1; ++y)
++  {
++    for (int x = -1; x <= 1; ++x)
++    {
++      const vec2 c = base + vec2(float(x), float(y));
++      // life cycle: each cell gets a new drop (new position, size) every few tens of seconds
++      const float life = lerp(10.0f, 40.0f, forkGlassHash(c + seed));
++      const float phase = time / life + forkGlassHash(c + seed + 3.7f);
++      const float gen = floor(phase);
++      const float age = fract(phase);
++      const vec2 cs = c + vec2(gen * 17.31f, gen * 5.77f);
++      if (forkGlassHash(cs + seed + 11.0f) > chance)
++      {
++        continue;
++      }
++      // small drops dominate: a power curve on the size
++      const float sizeRnd = pow(forkGlassHash(cs + seed + 23.0f), 2.2f);
++      float radius = lerp(rMin, rMax, sizeRnd);
++      radius *= smoothstep(0.0f, 0.04f, age) * (1.0f - smoothstep(0.85f, 1.0f, age) * 0.6f); // lands, then shrinks
++      if (radius <= 0.0f)
++      {
++        continue;
++      }
++      const vec2 centre = c + 0.15f + 0.7f * vec2(forkGlassHash(cs + seed + 31.0f), forkGlassHash(cs + seed + 37.0f));
++      vec2 d = q - centre;
++      d.y *= 1.12f; // gravity flattens a bead a little
++      // irregular outline: the radius wobbles with the angle
++      const float ang = atan2(d.y, d.x);
++      const float wobble = 1.0f + 0.12f * sin(ang * 3.0f + forkGlassHash(cs + seed + 41.0f) * 6.28f)
++                                + 0.06f * sin(ang * 5.0f + forkGlassHash(cs + seed + 43.0f) * 6.28f);
++      const float r = radius * wobble * (1.0f - wiped);
++      const float dist = length(d);
++      if (r > 0.0f && dist < r)
++      {
++        const float k = dist / r;
++        const float lens = 1.0f - k;
++        if (lens > strongest)
++        {
++          strongest = lens;
++          // dome: slope grows towards the rim like a sphere cap
++          offset = (d / max(dist, 1e-4f)) * (k / sqrt(max(1.0f - k * k * 0.92f, 0.08f)));
++        }
++      }
++    }
++  }
++}
++
++vec3 forkGlassRivulets(Surface surface, SurfaceInteraction surfaceInteraction, bool halfDensity)
++{
++  const vec3 n = surfaceInteraction.geometryNormal;
++  vec3 right = cross(vec3(0.0f, 0.0f, 1.0f), n);
++  if (length(right) < 0.2f)
++  {
++    return vec3(0.0f);
++  }
++  right = normalize(right);
++  const vec3 up = cross(n, right);
++
++  const vec3 origin = vec3(surface.objectToWorld[0].w, surface.objectToWorld[1].w, surface.objectToWorld[2].w);
++  const vec3 rel = surfaceInteraction.position - origin;
++  const vec2 p = vec2(dot(rel, right), dot(rel, up)); // metres in the glass plane
++  const float time = float(cb.frameIdx) * (1.0f / 60.0f);
++  const float density = halfDensity ? 0.55f : 1.0f;
++
++  vec2 offset = vec2(0.0f);
++  float strongest = 0.0f;
++
++  // runners first: they decide where the small drops were wiped away
++  float wiped = 0.0f;
++  {
++    const float columnWidth = 0.03f;
++    const float segment = 0.6f;
++    const float column = floor(p.x / columnWidth);
++    for (int cx = -1; cx <= 1; ++cx)
++    {
++      const float ci = column + float(cx);
++      const float seg = floor(p.y / segment);
++      if (forkGlassHash(vec2(ci, seg) + 13.9f) > 0.22f * density)
++      {
++        continue;
++      }
++      const float hs = forkGlassHash(vec2(ci, seg) + 71.3f);
++      const float pause = lerp(4.0f, 14.0f, hs);  // the drop gathers before it lets go
++      const float run = lerp(3.0f, 7.0f, forkGlassHash(vec2(ci, seg) + 77.1f));
++      const float cycle = pause + run;
++      const float tIn = fract(time / cycle + forkGlassHash(vec2(ci, seg) + 5.5f)) * cycle;
++      // stop and go: progress along the run follows a stepped curve
++      const float s = saturate((tIn - pause) / run);
++      const float steps = 5.0f;
++      const float stepped = (floor(s * steps) + smoothstep(0.0f, 1.0f, fract(s * steps))) / steps;
++      const float travel = stepped * segment;
++      const float dropY = (seg + 1.0f) * segment - travel;
++
++      // the path: a slight random sideways shift every centimetre
++      const float yCell = floor(p.y / 0.01f);
++      const float jag = (forkGlassHash(vec2(ci, yCell) + 91.0f) - 0.5f) * 0.004f;
++      const float pathX = (ci + 0.5f) * columnWidth + jag;
++
++      // wiped band behind the drop, refilling over ~20 s
++      const float behind = p.y - dropY;
++      if (behind > 0.0f && behind < travel)
++      {
++        const float band = 1.0f - smoothstep(0.0012f, 0.0026f, abs(p.x - pathX));
++        const float refill = saturate((behind / max(travel, 1e-3f)) * (tIn > pause + run * 0.99f ? 1.0f : 0.4f));
++        wiped = max(wiped, band * (1.0f - refill * 0.7f));
++        // a thin film along the trail
++        const float film = 1.0f - smoothstep(0.0f, 0.0011f, abs(p.x - pathX));
++        if (film * 0.35f > strongest)
++        {
++          strongest = film * 0.35f;
++          offset = vec2(sign(p.x - pathX) * 0.5f, 0.0f);
++        }
++      }
++
++      // the runner: a teardrop, round below and tapering upwards
++      if (s > 0.0f || tIn > pause * 0.6f)
++      {
++        const float grow = saturate((tIn - pause * 0.6f) / (pause * 0.4f));
++        vec2 d = vec2(p.x - pathX, p.y - dropY) / 0.0028f;
++        d.y = d.y > 0.0f ? d.y * 0.55f : d.y * 1.05f;
++        const float dist = length(d);
++        const float r = lerp(0.6f, 1.0f, grow);
++        if (dist < r)
++        {
++          const float k = dist / r;
++          const float lens = 1.0f - k;
++          if (lens > strongest)
++          {
++            strongest = lens;
++            offset = (d / max(dist, 1e-4f)) * (k / sqrt(max(1.0f - k * k * 0.92f, 0.08f)));
++          }
++        }
++      }
++    }
++  }
++
++  // bead field: many small, fewer large (each layer renews on its own clock)
++  forkGlassBeadLayer(p, time, 0.0035f, 0.62f * density, 0.08f, 0.32f, 1.0f, wiped, strongest, offset);
++  forkGlassBeadLayer(p, time, 0.0080f, 0.38f * density, 0.10f, 0.36f, 7.0f, wiped, strongest, offset);
++  forkGlassBeadLayer(p, time, 0.0160f, 0.16f * density, 0.08f, 0.20f, 13.0f, wiped, strongest, offset);
++
++  if (strongest <= 0.0f)
++  {
++    return vec3(0.0f);
++  }
++
++  const vec2 o = clamp(offset, vec2(-2.5f), vec2(2.5f));
++  return (right * o.x + up * o.y) * (0.55f * smoothstep(0.0f, 0.12f, strongest));
++}
++
+ // Translucent Surface Material Interaction Functions
+ 
+ TranslucentSurfaceMaterialInteraction translucentSurfaceMaterialInteractionCreate(
+@@ -239,7 +410,9 @@ TranslucentSurfaceMaterialInteraction translucentSurfaceMaterialInteractionCreat
+     bool surfaceIsHorizontal = originalNormalZ > float(z_normal);
+     float cameraDistanceHalf = float(length(surfaceInteraction.position - cameraGetWorldPosition(cb.camera)));
+ 
+-    if (surfaceIsHorizontal && cameraDistanceHalf <= float(maxRaindropDistance))
++    // nearly flat glass keeps the impact rings; anything steeper (windshields, windows) gets beads and runners below
++    const bool steepGlass = originalNormalZ < 0.85f && originalNormalZ > -0.3f;
++    if (surfaceIsHorizontal && !steepGlass && cameraDistanceHalf <= float(maxRaindropDistance))
+     {
+       // Get stable coordinates for raindrop calculations
+       // Transform world position to local space using available transform information
+@@ -441,6 +614,11 @@ TranslucentSurfaceMaterialInteraction translucentSurfaceMaterialInteractionCreat
+         normal = normalize(normal + raindropNormalOffset * raindropNormalIntensity);
+       }
+     }
++    // steep glass (GTA IV fork): clinging beads and running drops while it rains
++    else if (steepGlass && cameraDistanceHalf <= 25.0f && (wetnessFlags & ((1u << 1) | (1u << 3))) != 0u)
++    {
++      normal = normalize(normal + forkGlassRivulets(surface, surfaceInteraction, raindropsHalfDensity));
++    }
+   }
+ 
+   // Note: Gamma correct emissive color input (be it from a constant or a texture). Currently assuming all textures are not using sRGB formats which
+@@ -452,6 +630,20 @@ TranslucentSurfaceMaterialInteraction translucentSurfaceMaterialInteractionCreat
+ 
+   translucentSurfaceMaterialInteraction.isAnimatedWater = surface.isAnimatedWater;
+   translucentSurfaceMaterialInteraction.shadingNormal = getBentNormal(surfaceInteraction.geometryNormal, normal, -minimalRayInteraction.viewDirection);
++  // Fork (GTA IV water, 2026-11-14): on a sharp wake crest seen from low down the interpolated vertex normal itself can face
++  // away from the camera; both PSR samples then fail (n.v <= 0) and the crest renders as a black sliver. Water seen from
++  // above keeps its shading normal facing the viewer by a small margin (tipped toward the view direction, minimal change).
++  if (surface.isAnimatedWater)
++  {
++    const vec3 toViewer = normalize(vec3(minimalRayInteraction.viewDirection));
++    vec3 n = vec3(translucentSurfaceMaterialInteraction.shadingNormal);
++    const float nv = dot(n, toViewer);
++    if (nv < 0.05f && toViewer.z > 0.0f) // camera above this point of the water (world +Z up): never under water
++    {
++      n = normalize(n + toViewer * (0.05f - nv));
++      translucentSurfaceMaterialInteraction.shadingNormal = n;
++    }
++  }
+   translucentSurfaceMaterialInteraction.normalDetail = float(1.0 - dot(float3(translucentSurfaceMaterialInteraction.shadingNormal), float3(surfaceInteraction.geometryNormal)));
+   translucentSurfaceMaterialInteraction.baseReflectivity = translucentSurfaceMaterial.baseReflectivity;
+   translucentSurfaceMaterialInteraction.refractiveIndex = translucentSurfaceMaterial.refractiveIndex;
+@@ -1444,6 +1636,22 @@ void translucentSurfaceMaterialInteractionCalcPSRSample(
+ 
+     reflectionSelectedIntegrationSurface = (lobeSample.lobe == translucentLobeTypeSpecularReflection);
+     selectedIntegrationSurfacePdf = lobeSample.pdf;
++
++    // Fork (GTA IV night water, 2026-11-13): only the selected surface gets direct + indirect light, the other keeps its
++    // emissive alone. Selected by Fresnel, the reflection of a lit city was integrated in only ~30-50 % of the water's
++    // pixels and the denoiser smeared that dither into one blurry glow. At night the view into the water is near black
++    // anyway, so water seen from above integrates its reflection almost everywhere (sharp, stable city reflections);
++    // by day the Fresnel split stays (lit seabed through clear water).
++    if (translucentSurfaceMaterialInteraction.isAnimatedWater && !oldInsideMedium)
++    {
++      // By day too: lit facades reflected in only ~30 % of the pixels came out as near-black patches under buildings
++      // (the "black glitch"); the murky harbour water shows little through the surface, so the reflection gets >= 70 %.
++      const float night = 1.0f - smoothstep(-0.10f, 0.10f, cb.atmosphereArgs.sunDirection.y);
++      const float pDefault = reflectionSelectedIntegrationSurface ? selectedIntegrationSurfacePdf : (1.0f - selectedIntegrationSurfacePdf);
++      const float p = clamp(lerp(max(pDefault, 0.7f), 0.95f, night), 0.05f, 0.95f);
++      reflectionSelectedIntegrationSurface = random < p;
++      selectedIntegrationSurfacePdf = reflectionSelectedIntegrationSurface ? p : (1.0f - p);
++    }
+   }
+   else if (surfaceMaterialInteractionReflectionPSRSample.performPSR)
+   {
+diff --git a/src/dxvk/shaders/rtx/pass/atmosphere/atmosphere_sky.slangh b/src/dxvk/shaders/rtx/pass/atmosphere/atmosphere_sky.slangh
+index 6267b3b7ab56e25edff740848e03c17b001e607b..8a84224f66f04f94ec8fb261a5894edb4fa7289c 100644
+--- a/src/dxvk/shaders/rtx/pass/atmosphere/atmosphere_sky.slangh
++++ b/src/dxvk/shaders/rtx/pass/atmosphere/atmosphere_sky.slangh
+@@ -201,6 +201,41 @@ vec3 evalCatalogueStars(vec3 dir, AtmosphereArgs args, NightRadiometry rad, vec3
+ #endif
+ }
+ 
++// Milky Way image (fork, GTA IV night sky 2026-11-13). NASA SVS Deep Star Maps 2020 diffuse galaxy, packed after
++// the star entries by rtx_atmosphere.cpp (4 texels per StarEntry: dir.xyz bit-cast + packed; r8g8b8 at gamma 2.6).
++// Equirectangular in the catalogue's celestial frame: x = (180 - RA) / 360, y = (90 - Dec) / 180.
++#ifdef ATMOSPHERE_STAR_CATALOGUE_AVAILABLE
++vec3 milkyWayTexel(uint base, uint w, int x, int y) {
++  const uint h = w / 2u;
++  x = int(uint(x + int(w)) % w);
++  y = clamp(y, 0, int(h) - 1);
++  const uint t = uint(y) * w + uint(x);
++  const StarEntry e = AtmosphereStarEntries[base + (t >> 2u)];
++  const uint c = t & 3u;
++  const uint word = c == 0u ? asuint(e.dir.x) : c == 1u ? asuint(e.dir.y) : c == 2u ? asuint(e.dir.z) : e.packed;
++  const vec3 code = vec3(float(word & 0xFFu), float((word >> 8) & 0xFFu), float((word >> 16) & 0xFFu)) * (1.0f / 255.0f);
++  return pow(code, vec3(2.6f));
++}
++
++vec3 sampleMilkyWay(vec3 celestialDir, AtmosphereArgs args) {
++  const uint base = uint(args.milkyWayDensityBoost + 0.5f);
++  const uint w = uint(args.milkyWayDustAmount + 0.5f);
++  const float ra = atan2(celestialDir.z, celestialDir.x);               // matches the catalogue's dir build
++  const float dec = asin(clamp(celestialDir.y, -1.0f, 1.0f));
++  const float u = fract(0.5f - ra / (2.0f * kPi));
++  const float v = 0.5f - dec / kPi;
++  const float fx = u * float(w) - 0.5f;
++  const float fy = v * float(w / 2u) - 0.5f;
++  const int x0 = int(floor(fx));
++  const int y0 = int(floor(fy));
++  const float tx = fx - float(x0);
++  const float ty = fy - float(y0);
++  const vec3 a = lerp(milkyWayTexel(base, w, x0, y0), milkyWayTexel(base, w, x0 + 1, y0), tx);
++  const vec3 b = lerp(milkyWayTexel(base, w, x0, y0 + 1), milkyWayTexel(base, w, x0 + 1, y0 + 1), tx);
++  return lerp(a, b, ty);
++}
++#endif
++
+ // Compute night sky contribution split into two layers:
+ //   - starsOut: discrete star field + shooting stars (HDR point-source content
+ //     that needs steeper extinction through clouds, applied by the caller via
+@@ -325,8 +360,28 @@ void evalNightSky(vec3 viewDir, AtmosphereArgs args,
+   const vec3 airglow = vec3(kAirglowDarkSkyFrame)
+                      * (args.airglowScale * airglowHorizonBoost * rad.gain);
+ 
++  // Dark-sky radiance unit (22 mag/arcsec^2, twice airglow's share) for the two layers below.
++  const float kDarkSkyFrame = 2.2e-8f * rad.gain;
++
++  // Milky Way: the diffuse galaxy behind the catalogue stars, turning with them (same celestial frame) and dimmed
++  // and reddened by the same extinction. Image value 1 ~ 11 dark skies: the median background lands near 0.15 of a
++  // dark sky and the Sagittarius star clouds near 4.5 (~20.4 mag/arcsec^2), as measured.
++  vec3 galaxy = vec3(0.0f);
++#ifdef ATMOSPHERE_STAR_CATALOGUE_AVAILABLE
++  if (args.milkyWayEnabled > 0.5f && args.milkyWayBackgroundBrightness > 0.0f) {
++    galaxy = sampleMilkyWay(celestialDir, args) * (11.0f * kDarkSkyFrame * args.milkyWayBackgroundBrightness);
++  }
++#endif
++
++  // City light dome: street light scattered back down by the lower air - bright and warm along the horizon, fading
++  // up to a dimmer zenith. Scattered in the near air, so not extinguished like the stars; below the horizon it
++  // holds the horizon value (the haze over the city seen past the water's edge).
++  const float elev = asin(clamp(normalize(viewDir).y, -1.0f, 1.0f));
++  const float domeT = exp(-max(elev, 0.0f) / max(args.milkyWayDustColor.x, 0.01f));
++  const vec3 dome = lerp(args.milkyWayCoreColor, args.milkyWayBackgroundColor, domeT) * kDarkSkyFrame;
++
+   starsOut   = stars;
+-  airglowOut = airglow * viewExtinction;
++  airglowOut = (airglow + galaxy) * viewExtinction + dome;
+ }
+ 
+ // ============================================================================
+diff --git a/src/dxvk/shaders/rtx/pass/atmosphere/cloud_march_common.slangh b/src/dxvk/shaders/rtx/pass/atmosphere/cloud_march_common.slangh
+index ebf5eca4dd0af6abc6b77d7b09bf88cb8826f367..9b8d3dbc406d51362128e704058e6b6993e12b92 100644
+--- a/src/dxvk/shaders/rtx/pass/atmosphere/cloud_march_common.slangh
++++ b/src/dxvk/shaders/rtx/pass/atmosphere/cloud_march_common.slangh
+@@ -596,6 +596,9 @@ CloudShadeContext buildCloudShadeContext(AtmosphereArgs args) {
+         NightRadiometry radFloor = nightRadiometry(args);
+         const float kAirglowDarkSkyFrame = 1.1e-8f;
+         nightLight += vec3(kAirglowDarkSkyFrame) * args.airglowScale * radFloor.gain;
++        // City light dome (fork, GTA IV night sky 2026-11-13; rides the milkyWay* slots, see getAtmosphereArgs):
++        // the city lights cloud bases from below, warm - over a big city the overcast glows orange-grey.
++        nightLight += (args.milkyWayBackgroundColor + args.milkyWayCoreColor) * (0.5f * 2.2e-8f * radFloor.gain);
+       }
+ 
+       // The star coupling is gone, and it is the direct cause of the
+diff --git a/src/dxvk/shaders/rtx/utility/shared_constants.h b/src/dxvk/shaders/rtx/utility/shared_constants.h
+index df912d1aa028d3fcfce30a72f54c0a7cc8ce22a0..e5774c39c5e2816a44f9cb8f614149a41341a303 100644
+--- a/src/dxvk/shaders/rtx/utility/shared_constants.h
++++ b/src/dxvk/shaders/rtx/utility/shared_constants.h
+@@ -80,6 +80,11 @@ static const uint8_t surfaceMaterialTypeMask = uint8_t(0x3u);
+ #define D3D_OPAQUE_MODIFIER_REM_VERTEX_COLOR_KEEP_ALPHA (1 << 2)
+ #define D3D_OPAQUE_MODIFIER_VEHICLE_DECAL_DIRT (1 << 3)
+ #define D3D_OPAQUE_MODIFIER_GLOBAL_UV_MODIFIER (1 << 4)
++// IV6 windows with rooms behind them, see algorithm/rtx_fork_room_window.slangh
++#define D3D_OPAQUE_MODIFIER_ROOM_WINDOW (1 << 5)
++// Baked room: albedo texture = colour, emissive texture = four lights (small lamp, day, television, ceiling lamp),
++// d3dData0/1 = their weights as four sqrt encoded bytes in the order day, ceiling, small, television, albedo constant = hue of the ceiling lamp
++#define D3D_OPAQUE_MODIFIER_ROOM_LIGHT (1 << 6)
+ 
+ #define D3D_TRANSLUCENT_MODIFIER_RAINDROPS (1 << 0)
+ #define D3D_TRANSLUCENT_MODIFIER_WORLDPOS_AS_TEXUV (1 << 1)

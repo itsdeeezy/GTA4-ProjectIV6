@@ -8,10 +8,10 @@ Start with an [existing issue](https://github.com/itsdeeezy/GTA-4-Project-IV6/is
 | --- | --- |
 | [launcher](launcher/) | Rust desktop app, setup flow, game detection, installation rules and updates |
 | [scripts](scripts/) | C# gameplay scripts, including the phone, gunplay, vehicles and winter |
-| [native](native/) | Native plugin code for review and fixes. Some builds require binary resources omitted from this snapshot. |
-| [docs](docs/) | Player instructions, controls, credits and known issues from the 1.5 release |
+| [native](native/) | Five x86 plug-ins. See the [native build guide](native/README.md) for rebuilding from the 1.5 ZIP. |
+| [docs](docs/) | Original player guides, controls, credits and known issues shipped with 1.5 |
 
-This stable source snapshot is based on revision `ba8ee569`. It omits game files, packaged assets and private build inputs. A local build is not guaranteed to reproduce the published binaries byte for byte.
+This stable source snapshot is based on revision `ba8ee569`. The launcher retrieves the mod package separately. It contains the resource tables used by the native build. A local build is not guaranteed to reproduce the published binaries byte for byte.
 
 ## Build the Windows launcher
 
@@ -19,16 +19,16 @@ Install stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools, 
 
 ```powershell
 Set-Location launcher
-cargo test --locked
-cargo build --release --locked
-.\target\release\iv6-launcher.exe
+cargo test --locked --target x86_64-pc-windows-msvc
+cargo build --release --locked --target x86_64-pc-windows-msvc
+.\target\x86_64-pc-windows-msvc\release\iv6-launcher.exe
 ```
 
-You can build the launcher without GTA IV. For a real installation test, use your own compatible game copy and the original Nexus ZIP. Keep a separate backup of the game, saves and script data.
+You can build the launcher without GTA IV. For a real installation test, use your own compatible game copy and the full IV6 ZIP from the [GitHub release](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0). Keep a separate backup of the game, saves and script data.
 
 ## Build the 33 managed modules
 
-From the full 1.5 Nexus ZIP, copy `payload\ScriptHookDotNet.asi` to a local directory outside this repository. Name the **copy** `ScriptHookDotNet.dll` for the compiler. Keep the original file in place. On Windows with the .NET Framework 4.x compiler installed, run this from the repository root, replacing the example path with yours.
+Use the launcher to download the full 1.5 ZIP from GitHub or follow the [manual download instructions](README.md#install-project-iv6-15). From that ZIP, copy `payload\ScriptHookDotNet.asi` to a local directory outside this repository. Name the **copy** `ScriptHookDotNet.dll` for the compiler. Keep the original file in place. On Windows with the .NET Framework 4.x compiler installed, run this from the repository root, replacing the example path with yours.
 
 ```powershell
 .\scripts\build.ps1 -ScriptHookDotNet 'C:\IV6-deps\ScriptHookDotNet.dll'
@@ -36,11 +36,15 @@ From the full 1.5 Nexus ZIP, copy `payload\ScriptHookDotNet.asi` to a local dire
 
 Compiled modules go into `scripts\out`. The build leaves your game folder alone.
 
+## Native code and dependencies
+
+Run the [native build](native/README.md) from a Visual Studio x86 tools prompt. See [components](components/) for the platform components. The full GitHub mod download includes the FusionFix source and the dependencies under `source/IV6 Fix`. For each component, check its local notices and [licensing guide](LICENSING.md) before submitting work.
+
 ## Send a focused change
 
 1. Fork the repository, create a branch and keep each pull request focused on one problem. For larger features, discuss the intended behavior in an issue first.
 2. Preserve existing feature switches and defaults. Add game data alongside the original tables. Replacing shared files such as `default.dat`, `images.txt`, `handling.dat` or `vehicles.ide` can break other installations.
-3. Test the area you changed. For launcher work, run `cargo fmt --check` and `cargo test --locked` in `launcher`. Exercise failure paths with temporary folders and synthetic inputs. Check Recommended and Custom selections if you change install rules.
+3. Test the area you changed. For launcher work, run `cargo fmt --check` and `cargo test --locked --target x86_64-pc-windows-msvc` in `launcher`. Exercise failure paths with temporary folders and synthetic inputs. Check Recommended and Custom selections if you change install rules.
 4. In the pull request, explain the player-visible result, list your tests and state what remains untested. For gameplay changes, include the game build, episode, graphics mode and any other mods involved. A screenshot or short clip helps with visual changes.
 
 Only submit work you have permission to share. Preserve existing licenses and credits, including the [HUD terms](docs/LICENSE_GTA-VI-Inspired-HUD.txt). Keep game files, third-party downloads, saves, binaries, private paths, credentials and raw personal logs out of commits. Check the staged diff before pushing.

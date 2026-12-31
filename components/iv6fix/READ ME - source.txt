@@ -1,0 +1,76 @@
+IV6 Fix - complete source
+=========================
+This is the source of plugins\IV6Fix.asi (GNU General Public License, version 3; see the file "license" here), our commit 5bf965debd86d3a242534c32ccaedd2abc04a72a.
+It is a changed version of GTAIV.EFLC.FusionFix by ThirteenAG, Parallellines0451 and contributors, state of 21 December 2026, commit b142d82:
+https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix
+
+Everything here is plain text or pictures. To build it:
+1. Get the original project at commit b142d82 with its submodules (git clone --recursive, then git checkout b142d82). It brings the build tools listed below.
+2. Copy this folder over it.
+3. "BUILD SCRIPTS.txt" holds the text of every script of the project. Ours is build.cmd: save it under that name in the project folder and run it
+   (Visual Studio 2026 build tools). The result is bin\IV6Fix.asi.
+
+Build tools that are not in this folder (they come with the original project at the same path):
+  2e00d21cfb87d1a390d8e31237b1cc7dd6aeb00ff7eaade82640412496259b9c     187376  external/FusionFixUtils/imgui/examples/libs/glfw/lib-vc2010-32/glfw3.lib
+  aa4f5523a503e1c2aee397f9c252cb78d1c5c85be39e325d5723bd8969152e7b     291120  external/FusionFixUtils/imgui/examples/libs/glfw/lib-vc2010-64/glfw3.lib
+  2301e3e23ff3074cb83a5ea6103d68c7ea81dad56b786807c84b0643cddea31b    1567744  external/FusionFixUtils/premake5.exe
+  aa37bb2c174cea51be381b3378a5b54406fc3339dbfa4aaef9d50875e76b8c25    1568256  external/inireader/premake5.exe
+  2301e3e23ff3074cb83a5ea6103d68c7ea81dad56b786807c84b0643cddea31b    1567744  premake5.exe
+  aea8a45fd46cdb74563bcd757967ccce57b3b95b11c4b0dd3e2813f7ca1021f1     173056  shaders/GTAIV.EFLC.FusionShaders/RageShaderEditor.exe
+  35d1f189d8cc905a1ed68f411f13165c6a6c4c6d5283f0b1be078ff7f6c64f6f    3507222  shaders/GTAIV.EFLC.FusionShaders/snippets/reference_shaders.7z
+  c03b2504d33e67cb5c3dedea7133cee705c5838b3fd6d40e3ab84791b7e47e8e       4972  shaders/GTAIV.EFLC.FusionShaders/snippets/water.7z
+  aea8a45fd46cdb74563bcd757967ccce57b3b95b11c4b0dd3e2813f7ca1021f1     173056  shaders/GTAIV.EFLC.FusionShaders-temp/RageShaderEditor.exe
+  35d1f189d8cc905a1ed68f411f13165c6a6c4c6d5283f0b1be078ff7f6c64f6f    3507222  shaders/GTAIV.EFLC.FusionShaders-temp/snippets/reference_shaders.7z
+  c03b2504d33e67cb5c3dedea7133cee705c5838b3fd6d40e3ab84791b7e47e8e       4972  shaders/GTAIV.EFLC.FusionShaders-temp/snippets/water.7z
+  0b1cd009d5e5ed15080c4d7ad0245a273242da07e0747921e80ac3ccf9bc0fc2      87600  source/dxsdk/d3dx9.lib
+  44c3a7e330b54a35a9efa015831392593aa02e7da1460be429d17c3644850e8a    2526056  source/dxsdk/lib/x64/D3DCompiler_43.dll
+  84b900dbd7fa978d6e0caee26fc54f2f61d92c9c75d10b35f00e3e82cd1d67b4    2401112  source/dxsdk/lib/x64/D3DX9_43.dll
+  3ffdfb74ad1aa478bfdec55a18050c24b05867349bd2b427958f09b41acf6545      81324  source/dxsdk/lib/x64/d3dx9.lib
+  8e115136c4c8dec96449c2d6f521f76c9f5f3e42077f1005f163888cafbab0d0     177496  source/dxsdk/lib/x64/fxc.exe
+  2f23182ec6f4889397ac4bf03d62536136c5bdba825c7d2c4ef08c827f3a8a1c    2106216  source/dxsdk/lib/x86/D3DCompiler_43.dll
+  0b28546be22c71834501f7d7185ede5d79742457331c7ee09efc14490dd64f5f    1998168  source/dxsdk/lib/x86/D3DX9_43.dll
+  0b1cd009d5e5ed15080c4d7ad0245a273242da07e0747921e80ac3ccf9bc0fc2      87600  source/dxsdk/lib/x86/d3dx9.lib
+  0e81a142e52f2852a6e4fa438c8617a4b230d92c306d42a24d5a5d4ea6c73a7b     174936  source/dxsdk/lib/x86/fxc.exe
+  6810a9d0c39d6d8361158da6bce9cb146267ba3405cb9eaea98dd0df36e991e0    1398272  source/gxt/premake5.exe
+  72845fb0159ea6e8fca76428a37e13e01478e28e9adfcd5a0bd05fc9e65e5bd9      28614  source/ledsdk/LogitechLEDLib.lib
+  e2966131dff9f5dd932f104ada484f062007c3c51d54426bae784fd8ff42bd9c    1004032  tools/EmbedPDB/EmbedPDB.exe
+  176c21c524744fb3471d49094205ab4c8824c8b3c5f1bdae07be7840a56bae27     434176  tools/GXTCompiler/gxt.exe
+  dc108896afbaf0ae43fe7135bd683ecb0ed3e61adbbca4e96a72dfea41c737ac     498176  tools/IMGConsole/fastman92ImgConsole32.exe
+  b2ad109c15eaa92079582787b7772ba0a2f034f7d075907ff87028df0eaea671     421200  tools/IMGConsole/msvcp100.dll
+  8793353461826fbd48f25ea8b835be204b758ce7510db2af631b28850355bd18     773968  tools/IMGConsole/msvcr100.dll
+  42967a768f341d9ce5174eb38a4d63754c3c41739e7d88f4e39cd7354c1fac71     107520  tools/IMGConsole/zlib1.dll
+  8a9ea8bc06786d342af4e7d171abbe6640cf31d9d01afb86dbf63f26302077db    5631312  tools/RageShaderEditor/D3DX9_40.dll
+  6369eef11ff8e14ee09f785eaeb3713e3dd46ef1609954e7812e5c983ab77d08     487936  tools/RageShaderEditor/RageShaderEditor.exe
+  522644ecc2921a87a39416a68818b869f6ed9644cb8d0ad65c990a64478145a4     287232  tools/ResourceBuilder/fftdc.exe
+
+Files of the project that are already in this download, so they are not here a second time (path in the project = path in the download):
+  data/update/TBoGT/common/data/fonts.dat  =  standard/update/TBoGT/common/data/fonts.dat
+  data/update/TBoGT/common/data/frontend_menus.xml  =  standard/update/TBoGT/common/data/frontend_menus.xml
+  data/update/TBoGT/common/data/visualsettings.dat  =  standard/update/TBoGT/common/data/visualsettings.dat
+  data/update/TBoGT/pc/data/timecyc.dat  =  standard/update/TBoGT/pc/data/timecyc.dat
+  data/update/TBoGT/pc/data/timecycext.dat  =  standard/update/TLAD/pc/data/timecycext.dat
+  data/update/TBoGT/pc/models/cdimages/playerped.rpf  =  standard/update/TBoGT/pc/models/cdimages/playerped.rpf
+  data/update/TLAD/common/data/frontend_menus.xml  =  standard/update/TLAD/common/data/frontend_menus.xml
+  data/update/TLAD/common/data/frontend_pc.dat  =  standard/update/TLAD/common/data/frontend_pc.dat
+  data/update/TLAD/pc/data/effects/gta_ep1.wpfl  =  standard/update/TLAD/pc/data/effects/gta_ep1.wpfl
+  data/update/TLAD/pc/data/timecyc.dat  =  standard/update/TLAD/pc/data/timecyc.dat
+  data/update/TLAD/pc/data/timecycext.dat  =  standard/update/TLAD/pc/data/timecycext.dat
+  data/update/TLAD/pc/models/cdimages/playerped.rpf  =  standard/update/TLAD/pc/models/cdimages/playerped.rpf
+  data/update/common/data/frontend_menus.xml  =  standard/update/common/data/frontend_menus.xml
+  data/update/common/data/frontend_pc.dat  =  standard/update/common/data/frontend_pc.dat
+  data/update/common/data/visualsettings.dat  =  standard/update/common/data/visualsettings.dat
+  data/update/pc/data/effects/gta_core.wpfl  =  standard/update/pc/data/effects/gta_core.wpfl
+  data/update/pc/data/halloween.dat  =  standard/update/pc/data/halloween.dat
+  data/update/pc/data/halloweenext.dat  =  standard/update/pc/data/halloweenext.dat
+  data/update/pc/data/paths/distantlights_360.dat  =  standard/update/pc/data/paths/distantlights_360.dat
+  data/update/pc/data/snow.dat  =  standard/update/pc/data/snow.dat
+  data/update/pc/data/snowext.dat  =  standard/update/pc/data/snowext.dat
+  data/update/pc/data/timecyc.dat  =  standard/update/pc/data/timecyc.dat
+  data/update/pc/data/timecycext.dat  =  standard/update/TLAD/pc/data/timecycext.dat
+  data/update/pc/data/timecyclemodifiersext.dat  =  standard/update/pc/data/timecyclemodifiersext.dat
+  license  =  standard/IV6 Licences/IV6 Fix - GPL-3.0.txt
+  shaders/GTAIV.EFLC.FusionShaders/resources/pc/textures/stipple.wtd  =  standard/update/pc/textures/stipple.wtd
+  shaders/GTAIV.EFLC.FusionShaders-temp/LICENSE  =  standard/IV6 Licences/IV6 Fix - GPL-3.0.txt
+  shaders/GTAIV.EFLC.FusionShaders-temp/resources/pc/textures/stipple.wtd  =  standard/update/pc/textures/stipple.wtd
+
+Left out: 301 files of the self tests and the web documentation of three libraries (bddisasm, bdshemu, kananlib); they are not part of the build.
