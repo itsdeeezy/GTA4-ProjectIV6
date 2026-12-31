@@ -111,6 +111,7 @@ fn official_presets() {
         let full = plan(&f).unwrap();
         f.insert("profile".into(), "custom".into());
         let custom = plan(&f).unwrap();
+        assert!(full.contains_key("update/IV6Garage/IV/iv6fleet.img"));
         assert_eq!(full.len(), custom.len());
         assert!(full == custom);
         assert_eq!(custom.contains_key("d3d9.dll"), gfx == "rtx");
@@ -120,7 +121,7 @@ fn official_presets() {
         let reduced = plan(&f).unwrap();
         assert!(!reduced.keys().any(|k| k.ends_with("iFruitOS.net.dll")
             || k.ends_with("Gunplay.net.dll")
-            || k.contains("0_IV6Cars")));
+            || k.starts_with("update/IV6Garage/IV/")));
         assert!(reduced.len() < full.len());
     }
 }

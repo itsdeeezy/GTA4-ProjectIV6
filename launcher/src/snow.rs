@@ -131,11 +131,15 @@ mod tests {
                 "scripts/CharacterSwitch.net.dll",
                 "scripts/VIDrive.net.dll",
                 "scripts/VIStreet.net.dll",
+                "scripts/VIRecordedCars.net.dll",
+                "update/ModernPhone/IV/IV6Handsets.img",
+                "update/IV6Garage/IV/iv6fleet.img",
+                "update/IV6Garage/IV/iv6flt2.img",
+                "common/data/iv6garage.ide",
                 "scripts/VIRyde.net.dll",
             ] {
                 assert!(!files.contains_key(excluded), "Unexpected {excluded}");
             }
-            assert!(!files.keys().any(|path| path.contains("0_IV6Cars")));
             assert_eq!(
                 files["VIMinimap/VIMinimap.ini"],
                 "settings/VIMinimap/pause_2-palette_Episode.ini"

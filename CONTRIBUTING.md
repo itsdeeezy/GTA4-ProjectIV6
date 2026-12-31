@@ -2,6 +2,8 @@
 
 Start with an [existing issue](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues) or [describe a problem](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose). A short set of steps that reproduces a bug is useful even without a code change.
 
+Before sharing a bug report, screenshot or patch, check for real names, user folders, account IDs and unrelated desktop windows. Share only the log lines needed to reproduce the issue. Keep your saves, launcher backups, crash dumps and local settings private.
+
 ## Choose an area
 
 | Directory | What you can work on |

@@ -11,3 +11,21 @@
 *.rpf
 .vs/
 .idea/
+
+# Local launcher state, installations and game progress
+.iv6-launcher/
+IV6-settings-backups/
+IV6-preserved-*/
+VirtualStore/
+ProjectIV6/paths.json
+*.part
+*.sav
+SGTA4*
+*.state
+*.dmp
+*.mdmp
+*.user
+*.suo
+.env
+.env.*
+!.env.example
