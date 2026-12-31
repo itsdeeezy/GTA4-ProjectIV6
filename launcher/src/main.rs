@@ -86,7 +86,7 @@ fn app() -> Result<()> {
     let proxy = el.create_proxy();
     let handler = proxy.clone();
     let window = WindowBuilder::new()
-        .with_title("Project IV6   /   GTA IV Complete Edition")
+        .with_title("GTA4 - ProjectIV6")
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1160., 755.))
         .with_min_inner_size(LogicalSize::new(800., 540.))
@@ -263,12 +263,13 @@ fn app() -> Result<()> {
                             send(&proxy, json!({"changed":id,"on":on}));
                         }
 
-                        "github" => game::open("https://github.com/itsdeeezy/GTA-4-Project-IV6")?,
+                        "discord" => game::open("https://discord.gg/k7EHzCDRvQ")?,
+                        "github" => game::open("https://github.com/itsdeeezy/GTA4-ProjectIV6")?,
                         "releases" => game::open(
-                            "https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/latest",
+                            "https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/latest",
                         )?,
                         "support" => {
-                            game::open("https://github.com/itsdeeezy/GTA-4-Project-IV6/issues")?
+                            game::open("https://github.com/itsdeeezy/GTA4-ProjectIV6/issues")?
                         }
                         "rtx" => {
                             game::open("https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0")?

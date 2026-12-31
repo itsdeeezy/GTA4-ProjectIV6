@@ -697,3 +697,55 @@ progress {
     min-height: 38px;
   }
 }
+
+aside button.discord {
+  background: #5865f2;
+  color: #fff;
+  font-weight: 700;
+  padding: 8px 15px;
+  align-self: flex-start;
+  min-height: 36px;
+  border-radius: 32px;
+  gap: 8px;
+  margin: 5px 11px 8px;
+}
+aside button.discord:hover {
+  background: #4854d6;
+}
+.discord svg {
+  stroke: none;
+  fill: currentColor;
+  fill-rule: evenodd;
+  width: 21px;
+  height: 21px;
+}
+@media (max-height: 700px) {
+  aside {
+    padding-top: 14px;
+    padding-bottom: 9px;
+  }
+  aside button {
+    padding: 7px 12px;
+    min-height: 34px;
+    margin: 1px 0;
+  }
+  aside button.discord {
+    margin: 3px 10px 5px;
+    padding: 5px 13px;
+    min-height: 32px;
+  }
+  .logo {
+    font-size: 31px;
+    padding-bottom: 8px;
+  }
+  .push {
+    min-height: 2px;
+  }
+  .section {
+    margin: 5px 13px 4px;
+  }
+  .bottom {
+    margin-top: 7px;
+    padding-top: 7px;
+  }
+}

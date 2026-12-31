@@ -1,6 +1,6 @@
 # Contributing to Project IV6
 
-Start with an [existing issue](https://github.com/itsdeeezy/GTA-4-Project-IV6/issues) or [describe a problem](https://github.com/itsdeeezy/GTA-4-Project-IV6/issues/new/choose). A short set of steps that reproduces a bug is useful even without a code change.
+Start with an [existing issue](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues) or [describe a problem](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose). A short set of steps that reproduces a bug is useful even without a code change.
 
 ## Choose an area
 
@@ -24,7 +24,7 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 .\target\x86_64-pc-windows-msvc\release\iv6-launcher.exe
 ```
 
-You can build the launcher without GTA IV. For a real installation test, use your own compatible game copy and the full IV6 ZIP from the [GitHub release](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0). Keep a separate backup of the game, saves and script data.
+You can build the launcher without GTA IV. For a real installation test, use your own compatible game copy and the full IV6 ZIP from the [GitHub release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0). Keep a separate backup of the game, saves and script data.
 
 ## Build the 33 managed modules
 

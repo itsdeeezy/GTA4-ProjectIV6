@@ -15,7 +15,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 const BASE: &str =
-    "https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/download/data-1.5.0/IV6-1.5.zip";
+    "https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/data-1.5.0/IV6-1.5.zip";
 const SHA: &str = "1ae404ee417b48fd41c63bd4f1b02f371d559789cadd4f8ca3a8ad007afeaa95";
 const SIZES: [u64; 3] = [2_000_000_000, 2_000_000_000, 1_749_538_941];
 const TOTAL: u64 = SIZES[0] + SIZES[1] + SIZES[2];

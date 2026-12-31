@@ -1,6 +1,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const svg = {
+  discord:
+    "M5.2 4.6Q7.3 3.5 9.5 3L10.2 4.5Q12 4.3 13.8 4.5L14.5 3Q16.7 3.5 18.8 4.6C21.4 8.2 22.4 12.4 22 16.9Q19.5 18.9 16.5 19.7L15.2 17.6L17.4 16.5L16.9 16Q12 18.3 7.1 16L6.6 16.5L8.8 17.6L7.5 19.7Q4.5 18.9 2 16.9C1.6 12.4 2.6 8.2 5.2 4.6ZM8.7 9.5a1.9 2.3 0 1 0 .01 0ZM15.3 9.5a1.9 2.3 0 1 0 .01 0Z",
   settings: "M3 5h18v14H3zM7 9h10M7 13h6",
   home: "M3 10 12 3 21 10V21H15V14H9V21H3Z",
   setup: "M3 5h18v12H3zM8 21h8m-4-4v4",
@@ -256,6 +258,7 @@ function draw() {
       )
       .join("") +
     '<div class="push"></div><div class="section">Community</div>' +
+    button("discord", "Discord", "discord", "discord") +
     button("releases", "Releases", "", "box") +
     button("github", "GitHub", "", "github") +
     '<div class="bottom">Launcher ' +

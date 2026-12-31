@@ -15,7 +15,7 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const MOD: &str = "1.5.0";
 const LAUNCHER: &str = env!("CARGO_PKG_VERSION");
-const REPO: &str = "itsdeeezy/GTA-4-Project-IV6";
+const REPO: &str = "itsdeeezy/GTA4-ProjectIV6";
 const MAX_SIZE: u64 = 64 * 1024 * 1024;
 
 struct Asset {

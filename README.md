@@ -1,6 +1,8 @@
-# GTA 4 - Project IV6
+# GTA4 - ProjectIV6
 
-**[Download the Windows launcher](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/download/v1.5.0/IV6-Launcher-1.0.0.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
+[![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ)
+
+**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.5.0/IV6-Launcher-1.0.1.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
 
 Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.5 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
 
@@ -26,7 +28,7 @@ You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or 
 <details>
 <summary>Manual download and verification</summary>
 
-If you prefer to assemble the ZIP yourself, download all three parts from the [1.5 package files](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0) into one folder. Keep their original names. Open Command Prompt (`cmd.exe`) in that folder and run this once with enough space for a second copy.
+If you prefer to assemble the ZIP yourself, download all three parts from the [1.5 package files](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) into one folder. Keep their original names. Open Command Prompt (`cmd.exe`) in that folder and run this once with enough space for a second copy.
 
 ```bat
 copy /b IV6-1.5.zip.001+IV6-1.5.zip.002+IV6-1.5.zip.003 IV6-1.5.zip
@@ -61,7 +63,7 @@ The launcher lists the settings available for your installed features and graphi
 - **Updates** — The launcher checks GitHub for stable releases and skips previews. You choose when to download a verified launcher update. Close the current launcher before opening the new EXE from Downloads. Both launcher and mod downloads come from GitHub.
 - **Change features or remove IV6** — If winter is off, turn it back on, start the game once and close it. Use the launcher's restore option for installs it manages. Check `IV6-preserved-<timestamp>` in the game folder for changed files, then reinstall with the new choices. For a mod manager installation, use that manager to remove it.
 - **Wrong game version** — Back up other mods before verifying game files. Use the launcher to request Steam verification or open Rockstar Games Launcher and select **Settings → My installed games → GTA IV → Verify integrity**. Store repair can replace modified files. It restores the build offered by the store, which may differ from 1.2.0.59. Recheck the version before installing.
-- **Crash or missing feature** — Read the [known issues](docs/KNOWN_FAULTS.txt) and [installation notes](docs/INSTALL.txt). If the problem persists, [report it](https://github.com/itsdeeezy/GTA-4-Project-IV6/issues/new/choose). Check reports for personal information before sharing.
+- **Crash or missing feature** — Read the [known issues](docs/KNOWN_FAULTS.txt) and [installation notes](docs/INSTALL.txt). If the problem persists, [report it](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose). Check reports for personal information before sharing.
 
 The text guides in [docs](docs/) are the original files shipped with 1.5. Follow the steps above for the GitHub launcher.
 
@@ -69,7 +71,7 @@ The text guides in [docs](docs/) are the original files shipped with 1.5. Follow
 
 ## Help build IV6
 
-Start with the [contributor guide](CONTRIBUTING.md) and [open issues](https://github.com/itsdeeezy/GTA-4-Project-IV6/issues). To try a launcher change, run `cargo test --locked` in `launcher`. For a gameplay change, choose a module below and include the game build, graphics mode and steps you tested in your pull request.
+Start with the [contributor guide](CONTRIBUTING.md) and [open issues](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues). To try a launcher change, run `cargo test --locked` in `launcher`. For a gameplay change, choose a module below and include the game build, graphics mode and steps you tested in your pull request.
 
 | Component | What it covers | Build or reference |
 | --- | --- | --- |
@@ -81,7 +83,7 @@ Start with the [contributor guide](CONTRIBUTING.md) and [open issues](https://gi
 | [RTX Remix](components/remix/) | Runtime and bridge patches for RTX graphics | [Patch and build guide](components/remix/README.md) |
 | [Hooks and storage](components/hooks/) | Script hooks and redirected settings writes | [IV6Store source](components/hooks/store/IV6Store.cpp) |
 
-If you need the full ZIP for a build, the launcher downloads the [1.5 data package](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/data-1.5.0). The [v1.5.0 release](https://github.com/itsdeeezy/GTA-4-Project-IV6/releases/tag/v1.5.0) carries the Windows launcher.
+If you need the full ZIP for a build, the launcher downloads the [1.5 data package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0). The [v1.5.0 release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) carries the Windows launcher.
 
 ## Source and licensing
 
