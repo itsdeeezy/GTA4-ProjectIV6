@@ -47,6 +47,51 @@ pub(crate) fn safe(root: &Path, rel: &str) -> Result<()> {
     }
     Ok(())
 }
+// Dry.h parks these files when winter or holiday adverts are disabled.
+// Only consider aliases of files selected by the embedded package plan.
+fn winter_alias(dst: &str) -> Option<String> {
+    let name = dst.strip_prefix("update/pc/textures/");
+    let advert = match name {
+        Some("eyeadvert_0.wtd" | "webtvadverts.wtd") => true,
+        Some(item) => item
+            .strip_prefix("webadverts_")
+            .and_then(|v| v.strip_suffix(".wtd"))
+            .is_some_and(|n| n.parse::<u8>().is_ok_and(|i| i < 15 && i.to_string() == n)),
+        None => false,
+    };
+    let winter = matches!(
+        dst,
+        "rtx-remix/mods/0_IV6Winter/mod.usda"
+            | "rtx_comp/addon_settings/iv6_winter_trees.conf"
+            | "rtx_comp/addon_settings/iv6_winter_lights.toml"
+    );
+    (advert || winter).then(|| format!("{dst}.off"))
+}
+
+fn check_alias(root: &Path, dst: &str) -> Result<()> {
+    if let Some(alias) = winter_alias(dst) {
+        safe(root, &alias)?;
+        ensure!(!root.join(&alias).try_exists()?, "Back up and move the existing {alias} before installing. IV6 needs this name for its winter switch.");
+    }
+    Ok(())
+}
+
+fn retire_alias(root: &Path, dst: &str, expected: &str, stage: &Path) -> Result<bool> {
+    let Some(alias) = winter_alias(dst) else {
+        return Ok(false);
+    };
+    safe(root, &alias)?;
+    let parked = root.join(alias);
+    if parked.try_exists()?
+        && parked.is_file()
+        && checksum(&mut File::open(&parked)?, &|_, _| {})? == expected
+    {
+        move_file(&parked, stage)?;
+        return Ok(true);
+    }
+    // Never consume an unknown or edited .off file.
+    Ok(false)
+}
 fn move_file(from: &Path, to: &Path) -> Result<()> {
     ensure!(!to.try_exists()?, "File already exists at {}", to.display());
     fs::create_dir_all(to.parent().unwrap())?;
@@ -152,6 +197,7 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
     let mut total = 0;
     for (dst, src) in &files {
         safe(root, dst)?;
+        check_alias(root, dst)?;
         let path = root.join(dst);
         ensure!(
             !path.try_exists()? || path.is_file(),
@@ -209,6 +255,7 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
         // Take inventory immediately before the first move, after all extraction.
         for dst in files.keys() {
             safe(root, dst)?;
+            check_alias(root, dst)?;
             let target = root.join(dst);
             if target.try_exists()? {
                 let meta = target.metadata()?;
@@ -358,7 +405,7 @@ pub fn restore(root: &Path, cb: &Progress) -> Result<()> {
                     fs::create_dir_all(stage.parent().unwrap())?;
                     File::create_new(&stage)?;
                 }
-            } else {
+            } else if !retire_alias(root, dst, &r.hashes[dst], &stage)? {
                 fs::create_dir_all(stage.parent().unwrap())?;
                 File::create_new(&stage)?;
             }
@@ -409,6 +456,33 @@ pub fn restore(root: &Path, cb: &Progress) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn winter_aliases_require_a_managed_name_and_exact_content() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let files = plan(&crate::snow::flags("standard"))?;
+        assert_eq!(
+            files.keys().filter(|k| winter_alias(k).is_some()).count(),
+            20
+        );
+        for name in ["webadverts_15.wtd", "webadverts_00.wtd", "other.wtd"] {
+            assert!(winter_alias(&format!("update/pc/textures/{name}")).is_none());
+        }
+        let dst = "update/pc/textures/webadverts_0.wtd";
+        let stage = root.join("stage").join(dst);
+        let parked = root.join(winter_alias(dst).unwrap());
+        fs::create_dir_all(parked.parent().unwrap())?;
+        fs::write(&parked, b"custom")?;
+        let hash = format!("{:x}", Sha256::digest(b"original texture"));
+        assert!(check_alias(root, dst).is_err());
+        assert!(!retire_alias(root, dst, &hash, &stage)?);
+        assert_eq!(fs::read(&parked)?, b"custom");
+        fs::write(&parked, b"original texture")?;
+        assert!(retire_alias(root, dst, &hash, &stage)?);
+        check_alias(root, dst)?;
+        assert_eq!(fs::read(stage)?, b"original texture");
+        Ok(())
+    }
     #[test]
     fn missing_or_truncated_backup_blocks_restore_before_any_move() -> Result<()> {
         let dir = tempfile::tempdir()?;

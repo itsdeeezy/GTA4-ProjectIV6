@@ -2,7 +2,7 @@
 
 [![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ)
 
-**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.5.0/IV6-Launcher-1.0.2.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
+**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.5.0/IV6-Launcher-1.0.3.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
 
 Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.5 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
 
