@@ -113,7 +113,7 @@ static long waiting=0,panes=0,paneDraws=0,drawn=0,looked=0,far_=0,odd=0,madeN=0;
 struct Near{float x,y,z;BYTE kind;};static Near nearW[512];static int nearN=0,nearTurn=0;static std::map<unsigned long long,BYTE> ownKind;
 static bool WinterIsOn(){return Frost::T_off<.5f&&Frost::stamp&&GetTickCount()-Frost::stamp<4000;}
 static float night(){const float hour=g_rwHour;if(hour<0)return GetTickCount()-litAt<1500?1.f:0.f;auto s=[](float a,float b,float x){x=std::min(1.f,std::max(0.f,(x-a)/(b-a)));return x*x*(3-2*x);};return std::max(1-s(5.5f,7.f,hour),s(18.5f,20.f,hour));}
-static float hourNow(){return g_rwHour>=0?g_rwHour:GetTickCount()-litAt<1500?21.f:12.f;}
+static float hourNow(){const float hour=g_rwHour.load();return hour>=0?hour:GetTickCount()-litAt<1500?21.f:12.f;}
 static void start(){
  dir=g_dir+"..\\RealWindows\\";const std::string ini=dir+"RealWindows.ini";char gone[8];
  if(IsRemix()||GetEnvironmentVariableA("IV6_REALWINDOWS_OFF",gone,sizeof gone)||!GetPrivateProfileIntA("RealWindows","Enabled",1,ini.c_str())){Log("real windows: off");return;}

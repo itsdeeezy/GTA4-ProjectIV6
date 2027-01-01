@@ -1,4 +1,4 @@
-PROJECT IV6 1.5
+PROJECT IV6 1.6
 
 WINTER
 Shift + G on the keyboard throws a snowball: on foot, in the snow, nothing in your hands, no mission running.

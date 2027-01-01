@@ -11,7 +11,13 @@ namespace IV6.Audio {
     // A single caller on the game thread. Invalid telemetry discards pending buffers.
     // No native callback threads, no system volume changes, no edits to GTA sound banks.
     public sealed class Output : IDisposable {
-        public const int Count=4, Frames=960;
+        // Hold four blocks under normal load. If a long frame drains playback,
+        // temporarily add headroom without resetting the mixer or the RPM phase.
+        // The oldest submitted block can be nearly empty. Under sustained
+        // hitches keep room for eight full 20 ms blocks behind that partial one.
+        public const int Count=9, Frames=960;
+        const int Normal=4, BlockMs=1000*Frames/48000;
+        int target=Normal,lastTick,lastPressure,pressureTicks; uint priorGap,variableTicks;
         readonly float[] mix=new float[Frames];
         readonly short[] pcm=new short[Frames];
         readonly IQueue queue;
@@ -26,20 +32,48 @@ namespace IV6.Audio {
                 if(!active) {
                     feed.Read(mix,now);
                     if(running)queue.Reset();
-                    index=0;running=false;
+                    index=0;running=false;target=Normal;pressureTicks=0;priorGap=variableTicks=0;EffectDelay=0;
                     return true;
                 }
-                for(int n=0;n<Count && queue.Ready(index);n++) {
+                int pending=0;
+                if(running){
+                    for(int j=0;j<Count;j++)if(!queue.Ready(j))pending++;
+                    uint gap=unchecked((uint)(now-lastTick));
+                    // Repeated updates consuming at least half the normal queue
+                    // leave almost no margin for a missed frame. Build reserve
+                    // before starvation. Isolated slow ticks decay twice as fast.
+                    if(gap>=2*BlockMs && gap<Normal*BlockMs)
+                        pressureTicks=Math.Min(8,pressureTicks+1);
+                    else if(gap<2*BlockMs)
+                        pressureTicks=Math.Max(0,pressureTicks-2);
+                    // Stable low frame rates do not need the extra delay.
+                    if(priorGap>0 && Math.Abs((long)gap-priorGap)>=6)
+                        variableTicks=60;
+                    else if(variableTicks>0)variableTicks--;
+                    priorGap=gap;
+                    if(pressureTicks>=6 && variableTicks>0){
+                        target=Count;
+                        lastPressure=now;
+                    }else if(pending<=1 && gap>=BlockMs){
+                        int needed=2+(int)Math.Min((uint)Count,gap/BlockMs);
+                        target=Math.Min(Count,Math.Max(target,needed));
+                        lastPressure=now;
+                    }else if(target>Normal && unchecked((uint)(now-lastPressure))>=1000){
+                        target--;lastPressure=now;
+                    }
+                }
+                lastTick=now;
+                for(int n=pending;n<target && queue.Ready(index);n++) {
                     int before=feed.Pops;
                     if(!feed.Read(mix,now)) {
                         queue.Reset();
-                        running=false;index=0;
+                        running=false;index=0;target=Normal;pressureTicks=0;priorGap=variableTicks=0;EffectDelay=0;
                         break;
                     }
                     if(feed.Pops!=before){
                         int waiting=0;
                         for(int j=0;j<Count;j++)if(!queue.Ready(j))waiting++;
-                        EffectDelay=waiting*20;
+                        EffectDelay=waiting*BlockMs;
                     }
                     // Master gain and peak limiting already applied by RecordedFeed.
                     for(int i=0;i<Frames;i++)pcm[i]=(short)(32767*mix[i]);

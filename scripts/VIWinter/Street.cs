@@ -17,6 +17,26 @@ public partial class VIWinter {
         public bool car,mission,empty,still=true;
         public Vector3 p,x,y,vel,mark,gone;public float markAt,askAt,goneAt;
     }
+    readonly Dictionary<int,TyreRig> bikeRigs=new Dictionary<int,TyreRig>();
+    TyreRig BikeGeometry(int model){
+        TyreRig rig;
+        if(bikeRigs.TryGetValue(model,out rig))return rig;
+        if(Function.Call<bool>("IS_THIS_MODEL_A_BIKE",model)){
+            // Bikes have one contact per axle. Keep this out of car handling.
+            rig=new TyreRig{frontY=.72f,rearY=-.72f,width=.15f};
+            try {
+                Vector3 a=new Vector3(),b=new Vector3();
+                new Model(model).GetDimensions(ref a,ref b);
+                float len=b.Y-a.Y;
+                if(len>1.3f && len<4f){
+                    rig.frontY=b.Y-.16f*len;
+                    rig.rearY=a.Y+.16f*len;
+                }
+            }catch{}
+        }
+        bikeRigs[model]=rig;
+        return rig;
+    }
     readonly CarRow[] rows=new CarRow[160];
     readonly Dictionary<int,Traffic> traffic=new Dictionary<int,Traffic>(200);
     readonly Dictionary<int,int> modelOf=new Dictionary<int,int>();readonly Dictionary<int,bool> isCar=new Dictionary<int,bool>();
@@ -34,7 +54,7 @@ public partial class VIWinter {
             bool car;if(!isCar.TryGetValue(model,out car))isCar[model]=car=Function.Call<bool>("IS_THIS_MODEL_A_CAR",model);
             traffic[id]=t=new Traffic{id=id,index=index,model=model,car=car,mark=p,markAt=tickTime,empty=true};
             Ask(t);
-            TyreRig rig=car?TyreGeometry(model):null;          // the renderer cuts the tracks of every car itself (Rolling.h)
+            TyreRig rig=BikeGeometry(model)??(car?TyreGeometry(model):null);          // the renderer cuts the tracks of every car itself (Rolling.h)
             if(rig!=null)IV6Wheels(id,rig.frontX,rig.frontY,rig.rearX,rig.rearY,rig.width);
         }
         t.p=p;t.x=x;t.y=y;t.seen=streetTick;

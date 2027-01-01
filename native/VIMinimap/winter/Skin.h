@@ -115,9 +115,9 @@ static bool read(const std::vector<DWORD>& c,DWORD head,std::vector<Word>& o){
 static bool ourOwn(UINT c){return c>=160&&c<208&&c!=200&&c!=201;}
 static const char* splice(const std::vector<DWORD>& game,const std::vector<DWORD>& ours,std::vector<DWORD>& out){
  std::vector<Word> g,q;if(!read(game,0xffff0300,g)||!read(ours,0xffff0300,q))return "not shader model 3";
- UINT PAINT=30,GLOSS=31,busy=0;bool dirt=false,lamp=false,paint=false;UINT outs=0,taken=0,have=0;int input[2]={-1,-1};size_t where[2]={};
+ UINT PAINT=30,GLOSS=31,busy=0;bool dirt=false,lamp=false,paint=false;UINT outs=0,taken=0,have=0;int input[2]={-1,-1},uv=-1;UINT samp=0;size_t where[2]={};
  for(auto& w:g){
-  if(w.code()==31){const UINT k=kind(w.a[1]),r=w.a[1]&0x7ff,use=w.a[0]&31,at=w.a[0]>>16&15;if(k==1){taken|=1u<<r;if(use==5)have|=1u<<at;}if(k==10&&(r==7||r==8||r==9||r==11))return "its samplers are taken";continue;}
+  if(w.code()==31){const UINT k=kind(w.a[1]),r=w.a[1]&0x7ff,use=w.a[0]&31,at=w.a[0]>>16&15;if(k==1){taken|=1u<<r;if(use==5)have|=1u<<at;if(use==5&&!at)uv=int(r);}if(k==10)samp|=1u<<r;if(k==10&&(r==7||r==8||r==9||r==11))return "its samplers are taken";continue;}
   if(w.declares()){if(w.code()==81&&ourOwn(w.a[0]&0x7ff))return "its constants are taken";continue;}
   for(int i=0;i<w.n;i++){const UINT k=kind(w.a[i]),r=w.a[i]&0x7ff;if(k==0&&r<32)busy|=1u<<r;if(k==2&&ourOwn(r))return "its constants are taken";if(k==2&&r==80&&i)paint=true;if(k==8&&i==0)outs|=1u<<r;if(k==2&&r==73&&w.code()==41)dirt=true;if(k==2&&r==39&&w.code()==1&&kind(w.a[0])==8&&(w.a[0]&0x7ff)==2)lamp=true;}
  }
@@ -130,15 +130,15 @@ static const char* splice(const std::vector<DWORD>& game,const std::vector<DWORD
   if(w.code()==31&&kind(w.a[1])==1&&(w.a[0]&31)==5)for(int k=0;k<2;k++)if((w.a[0]>>16&15)==(k?1u:6u)){input[k]=int(w.a[1]&0x7ff);where[k]=head.size()-1;head.back()|=wide[k];}}
  // Painted metal has a colour of its own (c80 and on). What is not painted, plates, grilles, trim, keeps its face: open meshes catch no film and a plate can be read.
  const float stays[4]={paint?1.f:.30f,paint?1.f:.55f,0,0};
- int from[4]={-1,-1,-1,-1};std::unordered_map<UINT,UINT> fixed;UINT next=160;std::vector<DWORD> heads2={0x05000051,0xA00F0000|207};{DWORD f[4];memcpy(f,stays,16);heads2.insert(heads2.end(),f,f+4);}
+ int from[5]={-1,-1,-1,-1,-1};std::unordered_map<UINT,UINT> fixed;UINT next=160;std::vector<DWORD> heads2={0x05000051,0xA00F0000|207};{DWORD f[4];memcpy(f,stays,16);heads2.insert(heads2.end(),f,f+4);}
  for(auto& w:q){
-  if(w.code()==31){const UINT k=kind(w.a[1]),r=w.a[1]&0x7ff,at=w.a[0]>>16&15;if(k!=1){heads2.push_back(w.op);for(int i=0;i<w.n;i++)heads2.push_back(w.a[i]);continue;}
-   const int s=at==6?0:at==1?1:at==10?2:at==11?3:-1;if(s<0||r>=32)return "our own input";from[s]=int(r);
+  if(w.code()==31){const UINT k=kind(w.a[1]),r=w.a[1]&0x7ff,at=w.a[0]>>16&15;if(k==10&&r<32&&(samp>>r&1))continue;if(k!=1){heads2.push_back(w.op);for(int i=0;i<w.n;i++)heads2.push_back(w.a[i]);continue;}
+   const int s=at==6?0:at==1?1:at==10?2:at==11?3:at==0?4:-1;if(s<0||r>=32)return "our own input";from[s]=int(r);if(s==4&&uv<0)return "no place on its picture";
    if(s<2&&input[s]<0){UINT f=0;while(f<10&&(taken>>f&1))f++;if(f>9)return "no input left";taken|=1u<<f;input[s]=int(f);heads2.push_back(w.op);heads2.push_back(w.a[0]);heads2.push_back(turned(w.a[1]|7u<<16,1,f));}
    continue;}
   if(w.declares()){if(w.code()!=81)return "our own constants";if(next==180)next=188;if(next==200)next=202;if(next>=207)return "too many constants";fixed[w.a[0]&0x7ff]=next;heads2.push_back(w.op);heads2.push_back(turned(w.a[0],2,next++));for(int i=1;i<w.n;i++)heads2.push_back(w.a[i]);continue;}
   tail.push_back(w.op);for(int i=0;i<w.n;i++){DWORD t=w.a[i];const UINT k=kind(t),r=t&0x7ff;
-   if(k==1){int s=-1;for(int j=0;j<4;j++)if(from[j]==int(r))s=j;if(s<0)return "our own input";t=s<2?turned(t,1,UINT(input[s])):turned(t,0,s==2?PAINT:GLOSS);}
+   if(k==1){int s=-1;for(int j=0;j<5;j++)if(from[j]==int(r))s=j;if(s<0)return "our own input";t=s==4?turned(t,1,UINT(uv)):s<2?turned(t,1,UINT(input[s])):turned(t,0,s==2?PAINT:GLOSS);}
    else if(k==2){auto f=fixed.find(r);if(f!=fixed.end())t=turned(t,2,f->second);}
    else if(k==0){if(r>=30)return "we need too many registers";if(r==PAINT)t=turned(t,0,30);else if(r==GLOSS)t=turned(t,0,31);}
    else if(k==8&&i==0)t=turned(t,8,r?2:0);
@@ -165,6 +165,8 @@ static const DWORD places[4]={8,9,11,7};static const D3DSAMPLERSTATETYPE ways[8]
 static DWORD hers[4][8];static IDirect3DBaseTexture9* hersT=nullptr;static bool lent=false;
 static void lend(IDirect3DDevice9* d){if(lent)return;lent=true;for(int i=0;i<4;i++)for(int j=0;j<8;j++)d->GetSamplerState(places[i],ways[j],&hers[i][j]);hersT=nullptr;d->GetTexture(7,&hersT);}
 static void giveBack(IDirect3DDevice9* d){if(!lent)return;lent=false;for(int i=0;i<4;i++){for(int j=0;j<8;j++)d->SetSamplerState(places[i],ways[j],hers[i][j]);d->SetTexture(places[i],i==3?hersT:nullptr);}if(hersT)hersT->Release();hersT=nullptr;}
+static LONG setAt=-1;      // the picture in which the four places have our ways of reading
+static void ways11(IDirect3DDevice9* d){d->SetTexture(11,grit);if(setAt==g_presents)return;const DWORD v2[]={D3DTADDRESS_WRAP,D3DTADDRESS_WRAP,D3DTEXF_LINEAR,D3DTEXF_LINEAR,D3DTEXF_LINEAR,0,0,0};for(int j=0;j<8;j++)d->SetSamplerState(11,ways[j],v2[j]);}
 static IDirect3DPixelShader9* was=nullptr;static LONG scene=-1;static int bound=-1;
 static bool on(IDirect3DDevice9* d){
  const int c=LivePose::cur;if(c<0||LivePose::scene!=g_presents||!brewed)return false;
@@ -175,17 +177,17 @@ static bool on(IDirect3DDevice9* d){
  if(bound!=c){
   const Look& k=it->second;static const Print empty={};const Print &a=g?*k.g:empty,&b=h?*k.s:empty;
   const float v[32]={s.x.x,s.x.y,s.x.z,g?k.gl:0,s.y.x,s.y.y,s.y.z,h?k.sl:0,s.z.x,s.z.y,s.z.z,T_carred,a.box[0],a.box[1],a.box[2],a.box[3],b.box[0],b.box[1],b.box[2],b.box[3],a.wide,b.wide,k.su,k.sv,k.gu,k.gv,0,0,float(std::max(1,a.n)),float(std::max(1,b.n)),T_skinsnow,T_skinsalt};
-  d->SetPixelShaderConstantF(180,v,8);IDirect3DTexture9* const t[4]={g?a.t:nullptr,h?b.t:nullptr,grit,road};if(bound<0)lend(d);
+  d->SetPixelShaderConstantF(180,v,8);IDirect3DTexture9* const t[4]={g?a.t:nullptr,h?b.t:nullptr,grit,road};lend(d);
   for(int i=0;i<4;i++)d->SetTexture(places[i],t[i]);
-  if(bound<0)for(int i=0;i<4;i++){const DWORD wrap=i<2?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP;   const DWORD v2[]={wrap,wrap,D3DTEXF_LINEAR,D3DTEXF_LINEAR,i<2?DWORD(D3DTEXF_NONE):DWORD(D3DTEXF_LINEAR),0,0,0};for(int j=0;j<8;j++)d->SetSamplerState(places[i],ways[j],v2[j]);}
-  bound=c;seenCars++;}
+  if(setAt!=g_presents)for(int i=0;i<4;i++){const DWORD wrap=i<2?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP;   const DWORD v2[]={wrap,wrap,D3DTEXF_LINEAR,D3DTEXF_LINEAR,i<2?DWORD(D3DTEXF_NONE):DWORD(D3DTEXF_LINEAR),0,0,0};for(int j=0;j<8;j++)d->SetSamplerState(places[i],ways[j],v2[j]);}
+  bound=c;setAt=g_presents;seenCars++;}
  Bounce::wheeled(d);was=p;d->SetPixelShader(mine);drawn++;return true;
 }
 static void off(IDirect3DDevice9* d){d->SetPixelShader(was);}
 static void end(IDirect3DDevice9* d){      // our picture begins: nothing of ours stays bound; and does it work at all?
- giveBack(d);bound=-1;
+ giveBack(d);bound=-1;setAt=-1;
  if(cars.size()>300)cars.clear();
 }
-static void lose(){if(hersT)hersT->Release();hersT=nullptr;lent=false;cars.clear();bound=-1;}
+static void lose(){if(hersT)hersT->Release();hersT=nullptr;lent=false;cars.clear();bound=-1;setAt=-1;}
 static void report(){if(drawn||spliced)Log("car paint: %d of the game's draws carried dirt and driven snow, %d cars; %d shaders of the game continued%s",drawn,seenCars,spliced,failed?", some REFUSED by the card":"");drawn=seenCars=0;}
 }

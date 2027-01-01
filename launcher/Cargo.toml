@@ -1,6 +1,6 @@
 [package]
 name = "iv6-launcher"
-version = "1.0.3"
+version = "1.0.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -16,7 +16,7 @@ tao = "0.34"
 wry = "0.53"
 rfd = "0.15"
 winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem","Win32_System_Diagnostics_ToolHelp","Win32_Foundation","Win32_System_Diagnostics_Debug","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem","Win32_System_Diagnostics_ToolHelp","Win32_Foundation","Win32_System_Diagnostics_Debug","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_System_SystemInformation"] }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider","rustls-webpki-roots","json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring","std","tls12"] }
 semver = "1"

@@ -14,9 +14,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use zip::ZipArchive;
-const SHA: &str = "1ae404ee417b48fd41c63bd4f1b02f371d559789cadd4f8ca3a8ad007afeaa95";
-const STATE: &str = ".iv6-launcher";
-type Progress<'a> = dyn Fn(u32, &str) + 'a;
+pub(crate) const STATE: &str = ".iv6-launcher";
+pub(crate) type Progress<'a> = dyn Fn(u32, &str) + 'a;
 #[derive(Serialize, Deserialize)]
 struct Record {
     flags: Flags,
@@ -24,6 +23,9 @@ struct Record {
     // A missing inventory must not be mistaken for a verified clean install.
     #[serde(default)]
     originals: Option<BTreeMap<String, u64>>,
+    /// Version of the package. Receipts of 1.5 do not have it.
+    #[serde(default)]
+    pack: Option<String>,
 }
 fn stamp() -> u128 {
     SystemTime::now()
@@ -119,17 +121,25 @@ fn checksum(f: &mut File, cb: &Progress) -> Result<String> {
     }
     Ok(format!("{:x}", sha.finalize()))
 }
-pub fn status(root: &Path) -> &'static str {
+/// How far an installation with this folder name got.
+pub(crate) fn stage_of(root: &Path, state: &str) -> &'static str {
+    let dir = root.join(state);
     if !root.is_absolute() {
-        return "empty";
-    }
-    let dir = root.join(STATE);
-    if dir.join("installed").is_file() {
+        "empty"
+    } else if dir.join("installed").is_file() {
         "installed"
     } else if dir.join("record.json").exists() {
         "interrupted"
     } else if dir.exists() {
         "staging"
+    } else {
+        "empty"
+    }
+}
+pub fn status(root: &Path) -> &'static str {
+    let ours = stage_of(root, STATE);
+    if ours != "empty" || !root.is_absolute() {
+        ours
     } else if root.join("VIMinimap.asi").is_file()
         || root.join("scripts/VIWinter.net.dll").is_file()
     {
@@ -137,6 +147,23 @@ pub fn status(root: &Path) -> &'static str {
     } else {
         "empty"
     }
+}
+/// Lower-case paths of the files the launcher put into the game.
+pub fn owned(root: &Path) -> std::collections::HashSet<String> {
+    fs::read(root.join(STATE).join("record.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Record>(&b).ok())
+        .map(|r| r.hashes.keys().map(|k| k.to_ascii_lowercase()).collect())
+        .unwrap_or_default()
+}
+/// Version of the installed package, for the home page.
+pub fn pack(root: &Path) -> Option<String> {
+    if status(root) != "installed" {
+        return None;
+    }
+    let bytes = fs::read(root.join(STATE).join("record.json")).ok()?;
+    let r = serde_json::from_slice::<Record>(&bytes).ok()?;
+    Some(r.pack.unwrap_or_else(|| "1.5.0".into()))
 }
 pub fn settings(root: &Path) -> Option<Flags> {
     if status(root) != "installed" {
@@ -166,7 +193,7 @@ pub fn install(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Resu
             ]
             .iter()
             .all(|p| root.join(p).is_file()),
-            "Install gta4-rtx 1.8.0 with FusionFix and its runtime first."
+            "RTX Remix is not installed in this game yet."
         );
     } else {
         ensure!(!root.join("d3d9.dll").exists(),"Standard needs a clean graphics setup. Back up and move the existing d3d9.dll first, or choose RTX Remix for gta4-rtx 1.8.0.");
@@ -174,23 +201,35 @@ pub fn install(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Resu
     let mut flags = flags;
     if flags.get("profile").is_some_and(|s| s == "snow") {
         flags = crate::snow::flags(flags.get("renderer").context("Choose graphics first.")?);
+        flags.remove("winter");
     } else {
         flags.remove("snow");
     }
-    deploy(root, archive, flags, cb)
+    crate::fsr::select(&mut flags);
+    let calm = crate::snow::without(&flags)
+        && flags.get("renderer").is_some_and(|r| r == "standard");
+    deploy(root, archive, flags, cb)?;
+    if calm {
+        // FusionFix has its own snow around New Year. The file belongs to the player,
+        // so a failure here is no reason to undo a finished installation.
+        let _ = crate::snow::no_new_year_snow(root);
+    }
+    Ok(())
 }
 fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()> {
     let snow = flags.get("snow").is_some_and(|s| s == "1");
+    let dry = crate::snow::without(&flags);
     let files = plan(&flags)?;
     let mut f = OpenOptions::new()
         .read(true)
         .share_mode(1)
         .open(archive)
-        .context("Choose the full 1.5 ZIP from GitHub.")?;
+        .context("Choose the full 1.6 ZIP from GitHub.")?;
     cb(0, "Verifying the IV6 archive");
     ensure!(
-        f.metadata()?.len() == 5749538941 && checksum(&mut f, cb)? == SHA,
-        "This ZIP doesn't match Project IV6 1.5. Download the original full archive from GitHub."
+        f.metadata()?.len() == crate::package::TOTAL
+            && checksum(&mut f, cb)? == crate::package::SHA,
+        "This ZIP doesn't match Project IV6 1.6. Download the original full archive from GitHub."
     );
     f.rewind()?;
     let mut z = ZipArchive::new(f)?;
@@ -214,8 +253,7 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
     fs::create_dir(&dir).context(
         "Can't create the backup folder. Check write access or an existing installation.",
     )?;
-    let mut originals = BTreeMap::new();
-    let prep = (|| -> Result<()> {
+    let prep = (|| -> Result<Plan> {
         let mut hashes = Plan::new();
         let mut done = 0u64;
         let mut last = 0;
@@ -226,11 +264,15 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
             let mut out = File::create_new(&path)?;
             let mut entry = z.by_name(src)?;
             let mut sha = Sha256::new();
-            if snow && crate::snow::needs_config(dst) {
-                let mut data = Vec::new();
-                entry.read_to_end(&mut data)?;
-                done += data.len() as u64;
-                let configured = crate::snow::configure(dst, &data)?;
+            if (snow || dry) && crate::snow::needs_config(dst) {
+                let mut configured = Vec::new();
+                entry.read_to_end(&mut configured)?;
+                done += configured.len() as u64;
+                if snow {
+                    configured = crate::snow::configure(dst, &configured)?;
+                } else {
+                    configured = crate::snow::switch_off(configured)?;
+                }
                 sha.update(&configured);
                 out.write_all(&configured)?;
             } else {
@@ -251,9 +293,35 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
             }
             hashes.insert(dst.clone(), format!("{:x}", sha.finalize()));
         }
+        Ok(hashes)
+    })();
+    let hashes = match prep {
+        Ok(hashes) => hashes,
+        Err(e) => {
+            fs::remove_dir_all(&dir).context("Couldn't clear incomplete staging files.")?;
+            return Err(e);
+        }
+    };
+    commit(root, STATE, flags, hashes, cb)?;
+    cb(100, "Project IV6 is ready");
+    Ok(())
+}
+/// Puts the unpacked files of `<state>/stage` into the game. Files in the way are kept in
+/// `<state>/original`. Anything that goes wrong is undone.
+pub(crate) fn commit(
+    root: &Path,
+    state: &str,
+    flags: Flags,
+    hashes: Plan,
+    cb: &Progress,
+) -> Result<()> {
+    let dir = root.join(state);
+    let mut originals = BTreeMap::new();
+    let files: Vec<String> = hashes.keys().cloned().collect();
+    let prep = (|| -> Result<()> {
         game::stopped()?;
         // Take inventory immediately before the first move, after all extraction.
-        for dst in files.keys() {
+        for dst in &files {
             safe(root, dst)?;
             check_alias(root, dst)?;
             let target = root.join(dst);
@@ -268,6 +336,7 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
             flags,
             hashes,
             originals: Some(originals.clone()),
+            pack: Some(crate::updates::MOD.into()),
         })?)?;
         record.sync_all()?;
         drop(record);
@@ -280,7 +349,7 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
     }
     let result = (|| -> Result<()> {
         cb(96, "Backing up and installing files");
-        for dst in files.keys() {
+        for dst in &files {
             safe(root, dst)?;
             let target = root.join(dst);
             let expected = originals.get(dst);
@@ -302,24 +371,22 @@ fn deploy(root: &Path, archive: &Path, flags: Flags, cb: &Progress) -> Result<()
         Ok(())
     })();
     if let Err(e) = result {
-        restore(root, cb)
+        undo(root, state, None, cb)
             .with_context(|| format!("Install failed ({e}). Close the game and use Restore."))?;
         bail!("Install rolled back. {e}")
     }
-    cb(100, "Project IV6 is ready");
     Ok(())
 }
 // On a retry, stage + live target means either the install never reached
 // this item or a previous recovery already moved the original home.
-fn check_original(root: &Path, dst: &str, size: u64, installed: bool) -> Result<()> {
-    let dir = root.join(STATE);
+fn check_original(root: &Path, dir: &Path, dst: &str, size: u64, installed: bool) -> Result<()> {
     let saved = dir.join("original").join(dst);
     let pending = dir.join("stage").join(dst);
     let candidate = if saved.try_exists()? {
         saved
     } else {
         ensure!(!installed && pending.try_exists()? && pending.metadata()?.is_file(),
-            "Missing backup for {dst}. Recover the original in .iv6-launcher/original before restoring.");
+            "Missing backup for {dst}. Recover the original in {} before restoring.", dir.join("original").display());
         root.join(dst)
     };
     let meta = candidate
@@ -331,20 +398,58 @@ fn check_original(root: &Path, dst: &str, size: u64, installed: bool) -> Result<
     );
     Ok(())
 }
+// Without a record no game file has been moved yet, or all of them are back.
+// Only unpacked package files are left. Never delete a folder that holds originals.
+fn clear_staging(dir: &Path, cb: &Progress) -> Result<()> {
+    fn holds_file(p: &Path) -> Result<bool> {
+        if !p.try_exists()? {
+            return Ok(false);
+        }
+        for item in fs::read_dir(p)? {
+            let item = item?;
+            if !item.file_type()?.is_dir() || holds_file(&item.path())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    ensure!(dir.is_dir(), "There is no launcher installation to restore.");
+    ensure!(
+        !dir.join("installed").try_exists()? && !holds_file(&dir.join("original"))?,
+        "The backup record is missing. Keep {} and contact support.",
+        dir.display()
+    );
+    cb(50, "Clearing the unfinished setup");
+    fs::remove_dir_all(dir).context("Close other launcher windows and try again.")?;
+    cb(100, "Unfinished setup cleared. Your game files were not changed.");
+    Ok(())
+}
 pub fn restore(root: &Path, cb: &Progress) -> Result<()> {
+    undo(root, STATE, Some(&|flags: &Flags| plan(flags)), cb)?;
+    crate::snow::forget_new_year(root);
+    Ok(())
+}
+type Check<'a> = &'a dyn Fn(&Flags) -> Result<Plan>;
+/// Takes out what `commit` put in and brings the originals back.
+pub(crate) fn undo(root: &Path, state: &str, check: Option<Check>, cb: &Progress) -> Result<()> {
     ensure!(
         root.is_absolute() && root.join("GTAIV.exe").is_file(),
         "Choose your game folder first."
     );
     game::stopped()?;
-    safe(root, STATE)?;
-    let dir = root.join(STATE);
+    safe(root, state)?;
+    let dir = root.join(state);
+    if !dir.join("record.json").try_exists()? {
+        return clear_staging(&dir, cb);
+    }
     let r: Record = serde_json::from_slice(&fs::read(dir.join("record.json"))?)?;
-    let files = plan(&r.flags)?;
-    ensure!(
-        files.keys().eq(r.hashes.keys()),
-        "Unexpected backup manifest. Keep the backup and contact support."
-    );
+    if let Some(plan) = check {
+        ensure!(
+            plan(&r.flags)?.keys().eq(r.hashes.keys()),
+            "Unexpected backup manifest. Keep the backup and contact support."
+        );
+    }
+    let files = &r.hashes;
     let originals = r
         .originals
         .as_ref()
@@ -355,17 +460,6 @@ pub fn restore(root: &Path, cb: &Progress) -> Result<()> {
     );
     let installed = dir.join("installed");
     let was_installed = installed.try_exists()?;
-    let ini = root.join("VIWinter/VIWinter.ini");
-    if was_installed && ini.try_exists()? {
-        let text = fs::read_to_string(ini)?;
-        ensure!(
-            !text.lines().any(|s| s
-                .replace(' ', "")
-                .to_ascii_lowercase()
-                .starts_with("enabled=0")),
-            "Enable winter in IV6, restart the game once, and close it before restoring."
-        );
-    }
     let saved = root.join(format!("IV6-preserved-{}", stamp()));
     for dst in files.keys() {
         safe(root, dst)?;
@@ -373,7 +467,7 @@ pub fn restore(root: &Path, cb: &Progress) -> Result<()> {
             safe(&dir, &format!("{sub}/{dst}"))?
         }
         if let Some(size) = originals.get(dst) {
-            check_original(root, dst, *size, was_installed)?;
+            check_original(root, &dir, dst, *size, was_installed)?;
         } else {
             ensure!(
                 !dir.join("original").join(dst).try_exists()?,
@@ -393,7 +487,7 @@ pub fn restore(root: &Path, cb: &Progress) -> Result<()> {
         let stage = dir.join("stage").join(dst);
         // An item still in stage was never installed or has already been restored.
         if let Some(size) = originals.get(dst) {
-            check_original(root, dst, *size, was_installed)?;
+            check_original(root, &dir, dst, *size, was_installed)?;
         }
         if !stage.try_exists()? {
             if target.try_exists()? {
@@ -484,6 +578,26 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn unfinished_setup_is_cleared_but_originals_are_kept() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let state = root.join(STATE);
+        fs::write(root.join("GTAIV.exe"), b"fixture")?;
+        fs::create_dir_all(state.join("stage/scripts"))?;
+        fs::create_dir_all(state.join("original/scripts"))?;
+        fs::write(state.join("stage/scripts/a.dll"), b"half")?;
+        fs::write(state.join("original/scripts/a.dll"), b"player file")?;
+        assert_eq!(status(root), "staging");
+        assert!(clear_staging(&state, &|_, _| {}).is_err());
+        assert!(state.join("original/scripts/a.dll").is_file());
+        fs::remove_file(state.join("original/scripts/a.dll"))?;
+        clear_staging(&state, &|_, _| {})?;
+        assert_eq!(status(root), "empty");
+        assert!(clear_staging(&state, &|_, _| {}).is_err());
+        assert!(root.join("GTAIV.exe").is_file());
+        Ok(())
+    }
+    #[test]
     fn missing_or_truncated_backup_blocks_restore_before_any_move() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
@@ -491,11 +605,11 @@ mod tests {
         fs::create_dir_all(state.join("original"))?;
         fs::write(root.join("Controls.txt"), b"working IV6")?;
         let original = state.join("original/Controls.txt");
-        assert!(check_original(root, "Controls.txt", 8, true).is_err());
+        assert!(check_original(root, &state, "Controls.txt", 8, true).is_err());
         fs::write(&original, b"short")?;
-        assert!(check_original(root, "Controls.txt", 8, true).is_err());
+        assert!(check_original(root, &state, "Controls.txt", 8, true).is_err());
         fs::write(&original, b"original")?;
-        check_original(root, "Controls.txt", 8, true)?;
+        check_original(root, &state, "Controls.txt", 8, true)?;
         assert_eq!(fs::read(root.join("Controls.txt"))?, b"working IV6");
         Ok(())
     }
@@ -507,12 +621,12 @@ mod tests {
         let state = root.join(STATE);
         fs::create_dir_all(state.join("stage"))?;
         fs::write(root.join("Controls.txt"), b"original")?;
-        assert!(check_original(root, "Controls.txt", 8, false).is_err());
+        assert!(check_original(root, &state, "Controls.txt", 8, false).is_err());
         fs::write(state.join("stage/Controls.txt"), b"")?;
-        check_original(root, "Controls.txt", 8, false)?;
-        assert!(check_original(root, "Controls.txt", 8, true).is_err());
+        check_original(root, &state, "Controls.txt", 8, false)?;
+        assert!(check_original(root, &state, "Controls.txt", 8, true).is_err());
         fs::remove_file(root.join("Controls.txt"))?;
-        assert!(check_original(root, "Controls.txt", 8, false).is_err());
+        assert!(check_original(root, &state, "Controls.txt", 8, false).is_err());
         Ok(())
     }
     #[test]
@@ -523,48 +637,75 @@ mod tests {
         assert!(deploy(d.path(), &p, crate::plan::defaults(), &|_, _| {}).is_err());
         assert!(!d.path().join(STATE).exists());
     }
+    // Standard and RTX are separate so they can run side by side.
     #[test]
-    #[ignore]
-    fn archive_roundtrip() -> Result<()> {
+    #[ignore = "set IV6_ZIP to the 1.6 release archive"]
+    fn archive_roundtrip_standard() -> Result<()> {
+        archive_roundtrip("standard")
+    }
+    #[test]
+    #[ignore = "set IV6_ZIP to the 1.6 release archive"]
+    fn archive_roundtrip_rtx() -> Result<()> {
+        archive_roundtrip("rtx")
+    }
+    fn archive_roundtrip(mode: &str) -> Result<()> {
         let path = std::env::var("IV6_ZIP")?;
-        for mode in ["standard", "rtx"] {
-            let d = tempfile::tempdir()?;
-            let root = d.path();
-            let mut f = crate::plan::defaults();
-            if mode == "rtx" {
-                f.insert("profile".into(), "custom".into());
-                f.insert("modern".into(), "0".into());
-                f.remove("Gunplay");
-                f.remove("Fleet");
-            }
-            f.insert("renderer".into(), mode.into());
-            fs::write(root.join("GTAIV.exe"), b"test fixture")?;
-            fs::write(root.join("Controls.txt"), b"original")?;
-            fs::write(root.join("keep.sav"), b"my save")?;
-            let files = plan(&f)?;
-            deploy(root, Path::new(&path), f, &|pct, t| {
-                if pct % 25 == 0 {
-                    println!("{mode} {pct} {t}")
-                }
-            })?;
-            assert!(files.keys().all(|k| root.join(k).is_file()));
-            assert_eq!(root.join("d3d9.dll").exists(), mode == "rtx");
-            assert_eq!(
-                root.join("scripts/Gunplay.net.dll").exists(),
-                mode == "standard"
-            );
-            fs::write(root.join("Controls.txt"), b"user edit")?;
-            restore(root, &|_, _| {})?;
-            assert_eq!(fs::read(root.join("Controls.txt"))?, b"original");
-            assert_eq!(fs::read(root.join("keep.sav"))?, b"my save");
-            assert!(!root.join(STATE).exists());
-            assert!(!root.join("VIMinimap.asi").exists());
-            assert!(fs::read_dir(root)?
-                .flatten()
-                .any(|e| fs::read(e.path().join("Controls.txt")).ok().as_deref()
-                    == Some(b"user edit")));
-            println!("{mode} {} files verified", files.len());
+        let d = tempfile::tempdir()?;
+        let root = d.path();
+        let mut f = crate::plan::defaults();
+        if mode == "rtx" {
+            f.insert("profile".into(), "custom".into());
+            f.insert("modern".into(), "0".into());
+            f.remove("Gunplay");
+            f.remove("Fleet");
         }
+        f.insert("renderer".into(), mode.into());
+        crate::fsr::select(&mut f);
+        fs::write(root.join("GTAIV.exe"), b"test fixture")?;
+        fs::write(root.join("Controls.txt"), b"original")?;
+        fs::write(root.join("keep.sav"), b"my save")?;
+        let files = plan(&f)?;
+        deploy(root, Path::new(&path), f, &|pct, t| {
+            if pct % 25 == 0 {
+                println!("{mode} {pct} {t}")
+            }
+        })?;
+        assert!(files.keys().all(|k| root.join(k).is_file()));
+        assert_eq!(root.join("d3d9.dll").exists(), mode == "rtx");
+        assert_eq!(
+            root.join("scripts/Gunplay.net.dll").exists(),
+            mode == "standard"
+        );
+        fs::write(root.join("Controls.txt"), b"user edit")?;
+        // Winter switched off: the game parks its files as .off. Restore must still work.
+        let ini = root.join("VIWinter/VIWinter.ini");
+        let text = fs::read(&ini)?;
+        let at = crate::settings::position(&text, "Winter", "Enabled").context("Enabled")?;
+        let mut off = text.clone();
+        off[at] = b'0';
+        fs::write(&ini, off)?;
+        let mut parked = 0;
+        for dst in files.keys() {
+            if let Some(alias) = winter_alias(dst) {
+                fs::rename(root.join(dst), root.join(alias))?;
+                parked += 1;
+            }
+        }
+        assert_eq!(parked, 20);
+        restore(root, &|_, _| {})?;
+        assert_eq!(fs::read(root.join("Controls.txt"))?, b"original");
+        assert_eq!(fs::read(root.join("keep.sav"))?, b"my save");
+        assert!(!root.join(STATE).exists());
+        assert!(!root.join("VIMinimap.asi").exists());
+        assert!(!files
+            .keys()
+            .filter_map(|k| winter_alias(k))
+            .any(|k| root.join(k).exists()));
+        assert!(fs::read_dir(root)?
+            .flatten()
+            .any(|e| fs::read(e.path().join("Controls.txt")).ok().as_deref()
+                == Some(b"user edit")));
+        println!("{mode} {} files verified", files.len());
         Ok(())
     }
 }

@@ -29,8 +29,45 @@ static class Together
     static T Emit<T>(Type ret, Type[] args, Action<ILGenerator> body) where T : class
     { var m = new DynamicMethod("VIHost" + typeof(T).Name, ret, args, typeof(Script).Module, true); body(m.GetILGenerator()); return (T)(object)m.CreateDelegate(typeof(T)); }
 
+    // The native crash code alone cannot tell which managed method failed.
+    // Keep this local and bounded. Do not include messages, arguments or file paths.
+    static int listening;
+    static void WatchFailures()
+    {
+        if (Interlocked.Exchange(ref listening, 1) != 0) return;
+        try { AppDomain.CurrentDomain.UnhandledException += LastError; }
+        catch { Interlocked.Exchange(ref listening, 0); }
+    }
+    static void LastError(object sender, UnhandledExceptionEventArgs e)
+    {
+        try { ReportError("unhandled (terminating " + e.IsTerminating + ")", e.ExceptionObject as Exception); }
+        catch { }
+    }
+    static void ReportError(string context, Exception error)
+    {
+        try {
+            var text = new System.Text.StringBuilder(512);
+            text.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")).Append(" ").Append(context);
+            for (int n = 0; n < 3 && error != null; n++, error = error.InnerException)
+            {
+                text.Append(n == 0 ? " " : " caused by ").Append(error.GetType().FullName);
+                var trace = new System.Diagnostics.StackTrace(error, false);
+                for (int i = 0; i < Math.Min(trace.FrameCount, 6); i++)
+                {
+                    var frame = trace.GetFrame(i);
+                    MethodBase method = frame == null ? null : frame.GetMethod();
+                    if (method == null) continue;
+                    text.Append(" <- ");
+                    if (method.DeclaringType != null) text.Append(method.DeclaringType.FullName).Append(".");
+                    text.Append(method.Name);
+                }
+            }
+            File.AppendAllText(logPath, text.ToString(0, Math.Min(text.Length, 2048)) + Environment.NewLine);
+        } catch { }
+    }
+
     // a loaded save ends all scripts and starts them anew, with new threads: nothing of the old list may stay
-    public static void Begin() { state = 0; faults = 0; guests = null; began = DateTime.MinValue; domain = null; threads = null; }
+    public static void Begin() { WatchFailures(); state = 0; faults = 0; guests = null; began = DateTime.MinValue; domain = null; threads = null; }
     static void Prepare()
     {
         try { if (File.Exists(logPath) && File.GetLastWriteTime(logPath) < System.Diagnostics.Process.GetCurrentProcess().StartTime) File.Delete(logPath); } catch { }      // one log a game, all its loads in it
@@ -90,7 +127,7 @@ static class Together
         }
         catch (Exception x)
         {                                                                   // as ScriptHookDotNet does it: say so, end this one script, the others go on
-            g.gone = true; Log(g.name + " ended by an error: " + x.Message); setThread(g.s, g.own);
+            g.gone = true; ReportError(g.name + " ended by an error", x); setThread(g.s, g.own);
             try { if (scriptError != null) scriptError.Invoke(domain, new object[] { g.s, "Tick", x }); } catch { }
             try { abort.Invoke(g.s, null); } catch { }
         }

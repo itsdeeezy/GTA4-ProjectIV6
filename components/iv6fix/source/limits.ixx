@@ -132,6 +132,20 @@ public:
     }
 };
 
+static bool EpisodeSharingRequested()
+{
+    const auto episodeConfig = GetExeModulePath() / L"common" / L"data" / L"iv6episodes" / L"v1.ready";
+    return GetPrivateProfileIntW(L"IV6Episodes", L"Enabled", 0, episodeConfig.c_str()) == 1;
+}
+
+// The loader only attaches donor archives once the Anim Manager has
+// actually received the extended capacity in the CE pool initializer.
+static volatile LONG episodeAnimCount = 0;
+extern "C" __declspec(dllexport) int __cdecl IV6Fix_EpisodeAnimCapacity()
+{
+    return static_cast<int>(InterlockedCompareExchange(&episodeAnimCount, 0, 0));
+}
+
 class Limits
 {
 public:
@@ -148,6 +162,9 @@ public:
             // [BudgetedIV]
             auto bExtendedLimits = reader.ReadInteger("BudgetedIV", "ExtendedLimits", 0);
             auto nLiveriesLimit = std::clamp(reader.ReadInteger("BudgetedIV", "LiveriesLimit", CHAR_MAX), 0, CHAR_MAX);
+
+            if (EpisodeSharingRequested() && !bExtendedLimits)
+                poolNames.push_back("Anim Manager"); // extra episode animation archives
 
             // Pools
             if (bExtendedLimits)
@@ -176,7 +193,11 @@ public:
                         auto name = std::string_view(*(const char**)(regs.esp + 16));
 
                         if (std::any_of(poolNames.begin(), poolNames.end(), [&name](auto& i) { return i == name; }))
+                        {
                             regs.edi *= 2;
+                            if (name == "Anim Manager")
+                                InterlockedExchange(&episodeAnimCount, static_cast<LONG>(regs.edi));
+                        }
 
                         regs.eax = regs.edi * regs.edx;
                     }
@@ -615,7 +636,12 @@ public:
                         ms_mloRoomStore->nSize *= 2;
                     }
                 }
+            }
 
+            // IV6 episode sharing combines up to 166 standard handling rows.
+            // Leave the player's global settings, audio pools and stores alone.
+            if (bExtendedLimits || EpisodeSharingRequested())
+            {
                 // Handling
                 {
                     constexpr auto increaseby = 2;
@@ -667,7 +693,10 @@ public:
                     pattern = find_pattern("7D ? 8B C2 69 C0 ? ? ? ? 05 ? ? ? ? 89 86", "7D ? 56 8B F2 69 F6");
                     injector::MakeNOP(pattern.get_first(0), 2);
                 }
+            }
 
+            if (bExtendedLimits)
+            {
                 // Carcols
                 {
                     intptr_t ref1 = 0;

@@ -64,7 +64,7 @@ extern "C" __declspec(dllexport) int CS_LoadResult() { return g_loadResult; }
 // else (CS_Episode reads game memory at 1.2.0.59 addresses) and tells the player instead of doing nothing.
 static int g_status = 2;
 extern "C" __declspec(dllexport) int CS_Status() { return g_status; }
-extern "C" __declspec(dllexport) int CS_Version() { return 4; }
+extern "C" __declspec(dllexport) int CS_Version() { return 5; }
 // the arrival spot goes into the save data itself: once the file is read, his saved position (the exact floats the
 // script recorded when it saved him) is replaced by the spot, so the game spawns him there and streams that area during
 // its own load (no second load after a teleport)
@@ -308,6 +308,14 @@ static void StepLoad() {
 }
 
 static DWORD g_nextCmd;
+// Run QA loads through the same story check as the picker. No native calls
+// into the mission VM from the render hook. Never defer a request to a new scene.
+static volatile LONG qaLoadRequest = 0;
+static DWORD qaRequestedAt = 0;
+extern "C" __declspec(dllexport) int CS_TakeTestLoad() {
+    LONG req = InterlockedExchange(&qaLoadRequest, 0);
+    return (req && GetTickCount() - qaRequestedAt < 1000u) ? req : 0;
+}
 static void TestChannel() {
     if (GetTickCount() < g_nextCmd) return;
     g_nextCmd = GetTickCount() + 250;
@@ -319,7 +327,11 @@ static void TestChannel() {
     for (char* line = strtok(buf, "\r\n"); line; line = strtok(0, "\r\n")) {
         int v;
         if (sscanf(line, "save %d", &v) == 1) { Log("test: save %d", v); CS_Save(v); }
-        else if (sscanf(line, "load %d", &v) == 1) { int e = -1; sscanf(line, "load %*d %d", &e); Log("test: load %d episode %d", v, e); CS_Load(v, e); }
+        else if (sscanf(line, "load %d", &v) == 1) { int e = -1; sscanf(line, "load %*d %d", &e); if (v >= 0 && v <= 12 && e >= -1 && e <= 2) {
+            qaRequestedAt = GetTickCount();
+            InterlockedExchange(&qaLoadRequest, (v+1) | ((e+1)<<8));
+            Log("test: requesting checked load %d episode %d", v, e);
+        } else Log("test: invalid load request"); }
         else if (!strncmp(line, "ep", 2)) Log("test: episode %d loaded %d", CS_Episode(), CS_LoadedEpisode());
         else if (!strncmp(line, "capture", 7)) CS_CaptureSky();
         else if (sscanf(line, "cover %d", &v) == 1) CS_Overlay(v);

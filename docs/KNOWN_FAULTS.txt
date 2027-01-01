@@ -1,4 +1,4 @@
-PROJECT IV6 1.5 - KNOWN ISSUES
+PROJECT IV6 1.6 - KNOWN ISSUES
 
 SWITCHING WINTER OFF AND ON
 - Turn winter off in the menu to remove deep snow immediately. Restart the game to clear street snow, bare trees, the ice rink and holiday ads. To restore them, turn winter on and restart.
@@ -6,7 +6,6 @@ SWITCHING WINTER OFF AND ON
   restart the game.
 - Updating or removing Project IV6 while winter is off can leave winter files behind. Switch winter
   on, start the game once and close it before you update or uninstall.
-- Even with winter off, FusionFix can show light snow from December 30 to January 2. Check "Timed events" in the game menu.
 
 BOTH VERSIONS
 - Winter can lower your frame rate. With Standard graphics, I measured about 163 fps with winter on and 178 fps with it off. Results vary by PC.
@@ -43,5 +42,5 @@ RTX MEMORY AND CRASH REPORTS
 
 STILL OPEN FROM YOUR REPORTS
 - If either episode crashes while loading or the game closes at "SEARCHING FOR SCRIPTS", copy IV6_Report.txt before restarting. See README.txt for where to find it. Review it before sharing it in the Bugs tab.
-- The bowling alley marker may not work as expected during First Date.
+- First Date: I tested up to the first throw. Tell me if the rest of the date gives you trouble.
 - Wheels can come off or wobble after you install them.

@@ -41,7 +41,7 @@ static void adverts(const std::string& ini){
  fclose(f);if(other)Log("winter off: %d web adverts are not ours, left alone",other);}
 static void look(){
  const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";if(GetFileAttributesA(ini.c_str())==INVALID_FILE_ATTRIBUTES)return;      // no winter package: nothing of ours to leave out
- on=GetPrivateProfileIntA("Winter","Enabled",1,ini.c_str())==0;
+ on=WinterAtStart(ini.c_str(),1)==0;
  // Installing over a disabled package leaves the new active file beside the previous .off.
  // Only these private names belong to us unconditionally. Keep the rights check and
  // atomic rename in aside(). The shared web directory still requires the manifest.

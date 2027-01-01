@@ -12,6 +12,7 @@ const svg = {
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3q-1 0-1 2m0 3v.1",
   github:
     "M6 8v8M18 8c0 6-10 3-10 8M9 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  backup: "M4 3h13l4 4v14H3V4zM7 3v6h9V3M7 21v-7h10v7",
   box: "M12 2 22 7 12 12 2 7zM2 7v10l10 5 10-5V7M12 12v10M7 4.5l10 5",
   link: "M14 4h6v6M20 4 10 14M10 5H4v15h15v-6",
   folder: "M2 6V4h7l3 3h10v13H2zM2 10h20",
@@ -53,6 +54,7 @@ const pages = {
   setup: "Game setup",
   features: "Features",
   settings: "Mod settings",
+  backup: "Backups",
   updates: "Updates",
   help: "Help & repair",
 };
@@ -70,7 +72,40 @@ let page = "home",
   busy = false,
   timer,
   repairTimer,
+  chosen,
+  shown = false,
   downloading = false;
+// Updates a part of the page without rebuilding it. Pictures, focus, scroll position
+// and running animations stay, only what differs is touched.
+function morph(box, html) {
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  (function walk(a, b) {
+    const old = [...a.childNodes];
+    const now = [...b.childNodes];
+    now.forEach((n, i) => {
+      const o = old[i];
+      if (!o) return a.append(n);
+      if (o.nodeName !== n.nodeName) return o.replaceWith(n);
+      if (o.nodeType !== 1) {
+        if (o.data !== n.data) o.data = n.data;
+        return;
+      }
+      for (const { name } of [...o.attributes])
+        if (!n.hasAttribute(name)) o.removeAttribute(name);
+      for (const { name, value } of n.attributes)
+        if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+      if (o.type === "checkbox") o.checked = n.hasAttribute("checked");
+      if ("disabled" in o) o.disabled = n.hasAttribute("disabled");
+      if (!o.isEqualNode(n)) walk(o, n);
+      if (o.nodeName === "SELECT") o.value = n.value;
+    });
+    old.slice(now.length).forEach((o) => o.remove());
+  })(box, fresh.content);
+}
+function shortVersion(v) {
+  return String(v).replace(/^(\d+\.\d+)\.0$/, "$1");
+}
 function toast(text) {
   clearTimeout(timer);
   $("toast").textContent = text;
@@ -84,6 +119,7 @@ function defaults() {
       if (o.default) flags[o.key] = o.value;
     }),
   );
+  flags.winter = "1";
 }
 function receive(v) {
   if (v.options) {
@@ -93,15 +129,22 @@ function receive(v) {
   }
   if (v.changed) {
     let opt = tweaks.find((o) => o.id === v.changed);
-    if (opt) opt.on = v.on;
+    if (opt) {
+      opt.value = v.value;
+      opt.on = v.value > 0;
+    }
     toast("Saved · Applies on next launch");
     if (page === "settings") draw();
+    return;
+  }
+  if (v.pausable === false) {
+    $("pausing")?.remove();
     return;
   }
   if (v.beginDownload) {
     busy = true;
     $("modal").innerHTML =
-      '<h2>Downloading Project IV6</h2><progress id="meter" max="100" value="0"></progress><p id="progress">Connecting to GitHub…</p><small>To resume later, choose the same ZIP name and folder.</small><div class="row">' +
+      '<h2>Downloading Project IV6</h2><progress id="meter" max="100" value="0"></progress><p id="progress">Connecting to GitHub…</p><small>To resume later, start the download again with the same name and folder.</small><div class="row">' +
       button("pause", "Pause download", "soft") +
       "</div>";
     $("modal").showModal();
@@ -124,7 +167,7 @@ function receive(v) {
       flags =
         v.state.saved.snow === "1"
           ? { ...flags, renderer: v.state.saved.renderer, profile: "snow" }
-          : { ...v.state.saved };
+          : { ...flags, winter: "1", ...v.state.saved };
   }
   if (v.state) state = v.state;
   if (v.offline || v.update) {
@@ -141,7 +184,7 @@ function receive(v) {
     $("modal").close();
     if (v.done) {
       toast($("progress").textContent.replace(" · 100%", ""));
-      page = "home";
+      if (page !== "backup") page = "home";
     }
   }
   if (v.error) {
@@ -158,9 +201,12 @@ function receive(v) {
     busy = false;
     downloading = false;
     dialog(
-      "Update downloaded",
-      "Verified the GitHub checksum. Close this launcher and run the new version at<br><br>" +
-        esc(v.download),
+      "The new launcher is ready",
+      "Downloaded from GitHub and checked. Your settings stay as they are.<br><br><small>" +
+        esc(v.download) +
+        "</small>",
+      "relaunch",
+      "Open it now",
     );
   }
   if (v.repairStarted) {
@@ -197,7 +243,7 @@ function go(p) {
     post("options");
   }
   page = p;
-  $("view").scrollTop = 0;
+  $("view").innerHTML = "";
   draw();
 }
 function strip(k, title, hint, cta, cl = "") {
@@ -213,14 +259,41 @@ function strip(k, title, hint, cta, cl = "") {
     "</div>"
   );
 }
+const RTX_SIZE = "3.5 GB";
+function rtxCard(valid, status) {
+  const r = state.rtx;
+  const pc = !r.card
+    ? "No NVIDIA card found. RTX Remix needs an NVIDIA RTX card."
+    : !r.rtx
+      ? esc(r.card) + " has no RTX. Standard is the better choice for it."
+      : r.driverOk
+        ? esc(r.card) + " · driver " + r.driver
+        : esc(r.card) + " · driver " + r.driver + " is too old. Update to 616.92 or newer first.";
+  const warn = r.rtx && r.driverOk ? "" : " p";
+  if (r.ready)
+    return strip("check", "RTX Remix is installed", pc, badge("✓  READY", true), "ok");
+  return strip(
+    "get",
+    "RTX Remix is set up for you",
+    pc +
+      "<br>Comes with your IV6 install, or on its own now. " +
+      RTX_SIZE +
+      " from the official GitHub of xoxor4d.",
+    valid && status === "empty"
+      ? button("rtx-install", "Install now", "small pink", "get")
+      : small("rtx", "About", "link"),
+    warn,
+  );
+}
 function draw() {
   const active = document.activeElement?.id;
   const cursor = active === "search" ? $("search").selectionStart : null;
   const { valid, version, status, config, archiveOk, free, steam } = state;
   const managed = status === "installed",
     external = status === "external",
-    restore = managed || status === "interrupted",
+    restore = managed || status === "interrupted" || status === "staging",
     ready = valid && archiveOk && status === "empty";
+  const old = managed && state.pack !== state.current;
   const gameText = valid
     ? "Complete Edition · " + esc(version)
     : version
@@ -233,7 +306,9 @@ function draw() {
   );
   const next =
     managed && valid
-      ? ["play", "Play GTA IV", "play"]
+      ? old
+        ? ["review", "Update to 1.6", "updates"]
+        : ["play", "Play GTA IV", "play"]
       : restore
         ? ["help", "Manage IV6", "features"]
         : external && valid
@@ -244,13 +319,13 @@ function draw() {
               ? ["features", "Get started", "next"]
               : ["setup", "Set up IV6", "next"];
   const updateText = up
-    ? up.newer
+    ? up.newer || old
       ? "Update available"
       : "Up to date"
     : offline
       ? "Check for updates"
       : "Checking for updates";
-  $("rail").innerHTML =
+  const rail =
     '<div class="logo"><span>PROJECT</span>IV<b>6</b></div><div class="section">Launcher</div>' +
     Object.entries(pages)
       .map(([k, t]) =>
@@ -267,10 +342,11 @@ function draw() {
     button("releases", "Releases", "", "box") +
     button("github", "GitHub", "", "github") +
     '<div class="bottom">Launcher ' +
-    esc(launcher) +
+    esc(shortVersion(launcher)) +
     " &nbsp; · &nbsp; x64</div>";
+  morph($("rail"), rail);
   let h =
-    '<div><div class="top between"><h2>' +
+    '<div class="enter"><div class="top between"><h2>' +
     pages[page] +
     "</h2>" +
     button("updates", updateText, "small", "updates") +
@@ -278,9 +354,9 @@ function draw() {
   const warning = external
     ? '<div class="notice">Existing IV6 files found. Remove the old version with its original installer or mod manager before installing here. This launcher leaves those files alone.</div>'
     : status === "staging"
-      ? '<div class="notice">Setup was interrupted during extraction. Close all launcher windows and rename the .iv6-launcher folder as a backup before retrying.</div>'
+      ? '<div class="notice">Setup stopped while unpacking. Your game files were not changed. Open Help & repair and select Restore to clear it, then install again.</div>'
       : restore
-        ? '<div class="notice">Use Help & repair to restore your previous files before changing features.</div>'
+        ? '<div class="notice">Your setup was interrupted. Open Help & repair and select Restore, or install again to finish it.</div>'
         : "";
   const gameCard =
     '<div class="card"><div class="row">' +
@@ -300,22 +376,28 @@ function draw() {
   const zipCard =
     '<div class="card"><div class="row">' +
     tile("box", "p") +
-    '<div class="grow"><h3>Project IV6 1.5</h3><small>' +
+    '<div class="grow"><h3>Project IV6 1.6</h3><small>' +
     (managed
-      ? (state.saved?.snow === "1" ? "Snow Only · " : "Installed · ") +
+      ? (old
+          ? "Version " + esc(state.pack.replace(/\.0$/, "")) + " installed · "
+          : state.saved?.snow === "1"
+            ? "Snow Only · "
+            : "Installed · ") +
         (state.saved?.renderer === "rtx" ? "RTX Remix" : "Standard")
       : external
         ? "Existing installation"
         : archiveOk
           ? "Archive found · Verified on install"
-          : "Full package · 5.35 GiB") +
+          : "Full package · 5.40 GiB") +
     '</small></div></div><div class="clip path" title="' +
     esc(config.archive) +
     '">' +
     esc(config.archive || "Download directly from GitHub") +
     '</div><div class="actions">' +
     (managed
-      ? badge("✓  INSTALLED", true)
+      ? old
+        ? badge("UPDATE READY")
+        : badge("✓  INSTALLED", true)
       : archiveOk
         ? badge("ZIP READY", true)
         : button("package", "Download", "small pink", "get")) +
@@ -327,10 +409,12 @@ function draw() {
     h +=
       '<div class="hero">' +
       $("art").innerHTML +
-      '<div><div class="eyebrow">Winter edition &nbsp; / &nbsp; 1.5</div><h1>Project IV<span class="pink">6</span></h1><p>Grand Theft Auto IV  ·  Complete Edition</p><div class="row">' +
+      '<div><div class="eyebrow">Winter edition &nbsp; / &nbsp; 1.6</div><h1>Project IV<span class="pink">6</span></h1><p>Grand Theft Auto IV  ·  Complete Edition</p><div class="row">' +
       button(next[0], next[1], "primary", next[2]) +
       (managed
-        ? button("settings", "Mod settings", "soft", "features")
+        ? old
+          ? button("play", "Play GTA IV", "soft", "play")
+          : button("settings", "Mod settings", "soft", "features")
         : button("customize", "Customize", "soft", "features")) +
       "</div></div></div>";
     h +=
@@ -338,8 +422,7 @@ function draw() {
       (valid ? free + " GB free" : "Windows 10 / 11") +
       "</small></div>" +
       cards;
-    h +=
-      !valid && config.root
+    h += !valid && config.root
         ? strip(
             "updates",
             "Check your game version",
@@ -349,14 +432,15 @@ function draw() {
         : warning && !managed
           ? warning
           : strip(
-              "updates",
-              "Winter in Liberty City",
-              "Snow tracks, frozen ponds, street races and the holiday rink.",
-              small("updates", "Release notes", "next"),
+              "backup",
+              "Back up your saves and mods",
+              lastBackup(),
+              small("backup-now", "Back up now", "backup"),
+              "ok",
             );
   } else if (page === "setup") {
     h +=
-      '<div class="text">Choose your own copy of GTA IV, then download IV6 here or select an existing full 1.5 ZIP. The base game is never included.</div>' +
+      '<div class="text">Choose your own copy of GTA IV, then download IV6 here or select an existing full 1.6 ZIP. The base game is never included.</div>' +
       cards +
       warning;
     if (!valid && config.root)
@@ -372,22 +456,16 @@ function draw() {
         "renderer",
         "standard",
         "Standard",
-        "Vulkan 1.3 · Includes IV6 Fix, script hooks and the 64-bit renderer.",
+        "Vulkan 1.3 · Includes IV6 Fix, script hooks, the 64-bit renderer and optional AMD FSR with frame generation.",
       ) +
       choice(
         "renderer",
         "rtx",
         "RTX Remix",
-        "Requires an NVIDIA RTX GPU, driver 616.92+ and gta4-rtx 1.8.0 with FusionFix.",
+        "Path tracing for NVIDIA RTX cards. The launcher downloads and sets up gta4-rtx 1.8.0 by xoxor4d.",
       ) +
       "</div>";
-    if (flags.renderer === "rtx")
-      h += strip(
-        "get",
-        "Install gta4-rtx first",
-        "Back up d3d9.dll and .trex. Keep the FusionFix supplied with RTX.",
-        small("rtx", "Get 1.8.0", "link"),
-      );
+    if (flags.renderer === "rtx") h += rtxCard(valid, status);
     h +=
       '<div class="actions"><small>' +
       (valid
@@ -399,24 +477,22 @@ function draw() {
   } else if (page === "features") {
     h +=
       '<div class="grid presets">' +
-      choice(
-        "profile",
-        "full",
-        "Recommended",
-        "All features with the original IV6 defaults.",
-      ) +
-      choice(
-        "profile",
-        "custom",
-        "Custom",
-        "Choose the interface, phone, vehicles and gameplay.",
-      ) +
-      choice(
-        "profile",
-        "snow",
-        "Snow Only",
-        "Snow and winter weather with the GTA IV interface and phone.",
-      ) +
+      [
+        ["full", "Recommended", "Everything, with the snow."],
+        ["dry", "No Snow", "Everything except the snow."],
+        ["snow", "Snow Only", "Just the snow. GTA IV's own map, HUD and phone."],
+        ["custom", "Custom", "Pick each feature yourself."],
+      ]
+        .map(([v, title, desc]) =>
+          tileButton(
+            "pick:profile:" + v,
+            preset() === v,
+            '<span class="still">' + shot("t-" + v + ".webp", "") + "</span>",
+            title,
+            desc,
+          ),
+        )
+        .join("") +
       "</div>";
     if (flags.profile === "custom") {
       const cats = [
@@ -427,6 +503,13 @@ function draw() {
         "Settings",
       ];
       h +=
+        '<div class="card gap"><label class="line"><div><b>Snow and winter</b><span class="hint">' +
+        (flags.winter === "1"
+          ? "Snow, winter weather and the holiday decorations."
+          : "Off. Liberty City looks like GTA IV. You can switch it on later in Mod settings.") +
+        '</span></div><input type="checkbox" role="switch" aria-label="Snow and winter" data-key="winter" class="switch" ' +
+        (flags.winter === "1" ? "checked" : "") +
+        "></label></div>" +
         '<div class="tabs">' +
         cats
           .map((c, i) => button("tab" + i, c, i === tab ? "active" : ""))
@@ -447,8 +530,11 @@ function draw() {
           '<div class="notice">Handsets, the workshop and phone services require the IV6 phone.</div>';
     } else if (flags.profile === "snow") {
       h +=
-        '<section class="snowcard gap"><img src="http://iv6.localhost/liberty.png" alt="Snow-covered Liberty City"><div><h3>Snow Only</h3><p>Keep the GTA IV map, radar and phone. Add snow to streets, rooftops and trees, with tracks in the snow.</p><small>Holiday decorations, extra vehicles and optional gameplay features start off. IV6 still installs its shared files and winter tools.</small></div></section>';
+        '<div class="card gap"><h3>Snow Only</h3><div class="text">Keep the GTA IV map, radar and phone. Add snow to streets, rooftops and trees, with tracks in the snow.</div><small>Holiday decorations, extra vehicles and optional gameplay features start off. Snow runs without the IV6 minimap script. Shared graphics files and winter tools are included.</small></div>';
     } else {
+      if (flags.winter === "0")
+        h +=
+          '<div class="notice">Liberty City keeps its normal GTA IV look. The snow files are still installed, so you can switch winter on later in Mod settings.</div>';
       h +=
         strip(
           "setup",
@@ -471,8 +557,8 @@ function draw() {
         );
     }
     h += managed
-      ? '<div class="notice">To change presets, restore previous files in Help &amp; repair first. Use Mod settings for individual switches.</div>'
-      : '<div class="notice">After setup, open Mod settings to switch winter and individual features on or off. Install extra modules from this page after restoring your previous files.</div>';
+      ? '<div class="notice">Pick another preset, graphics mode or feature and select Review changes. Use Mod settings for individual switches.</div>'
+      : '<div class="notice">After setup, open Mod settings to switch winter and individual features on or off. You can come back to this page at any time to change your setup.</div>';
     h +=
       '<div class="sticky between">' +
       button(
@@ -482,7 +568,7 @@ function draw() {
         "setup",
       ) +
       button("reset", "Reset choices", "small") +
-      button("review", "Review setup", "primary", "next") +
+      button("review", managed ? "Review changes" : "Review setup", "primary", "next") +
       "</div>";
   } else if (page === "settings") {
     if (!managed)
@@ -527,7 +613,7 @@ function draw() {
         : offline
           ? "GitHub unavailable"
           : "Checking GitHub…",
-      "IV6 1.5 · Launcher " + esc(launcher) + " · Stable releases only",
+      "IV6 1.6 · Launcher " + esc(shortVersion(launcher)) + " · Stable releases only",
       small("check", "Check now", "updates"),
       "ok",
     );
@@ -554,14 +640,49 @@ function draw() {
             "download",
             downloading
               ? "Downloading…"
-              : "Download launcher " + esc(up.launcher),
+              : "Download launcher " + esc(shortVersion(up.launcher)),
             "primary",
             "get",
           )
         : up?.newer
           ? ""
-          : small("package", "Download IV6 1.5", "get")) +
-      '</div><p class="text gap">The launcher checks GitHub at startup. New launcher downloads go to Downloads after verification. Open the new EXE yourself. Open the latest launcher to get the matching mod package from GitHub.</p>';
+          : small("package", "Download IV6 1.6", "get")) +
+      '</div><p class="text gap">The launcher checks GitHub at startup. A new launcher is checked, saved in your Downloads folder and opened for you. It brings the matching mod package from GitHub.</p>';
+  } else if (page === "backup") {
+    const all = state.backups || [];
+    h +=
+      '<div class="text">Keep a copy of your progress before you change anything. A backup holds your GTA IV saves and graphics settings, the scripts and plugins you added, and your mod settings. GTA IV itself is not copied.</div>' +
+      strip(
+        "backup",
+        "Back up now",
+        "Close GTA IV first. Each backup is a normal ZIP file that is checked after it is written.",
+        button("backup-now", "Back up now", "primary", "backup"),
+        "ok",
+      ) +
+      '<div class="title between">Your backups <span class="row">' +
+      small("backup-folder", "Change folder", "folder") +
+      small("backup-open", "Open folder", "link") +
+      '</span></div><div class="clip path" style="margin:0 0 12px">' +
+      esc(state.backupFolder) +
+      '</div><div class="card">' +
+      (all.length
+        ? all
+            .map(
+              (b, i) =>
+                '<div class="line"><div class="grow"><b>' +
+                esc(backupName(b)) +
+                '</b><span class="hint">' +
+                (b.saves ? "Saves and settings" : "No saves") +
+                (b.mods ? " · " + b.mods + " mod files" : "") +
+                " · " +
+                size(b.kb) +
+                "</span></div>" +
+                small("backup-pick:" + i, "Restore", "clock") +
+                "</div>",
+            )
+            .join("")
+        : "<small>No backups in this folder yet.</small>") +
+      "</div>";
   } else {
     h +=
       strip("game", "Game compatibility", gameText, repair) +
@@ -573,19 +694,37 @@ function draw() {
           : "Only installations made by this launcher can be restored.",
         restore ? small("undo", "Restore", "clock") : "",
         "p",
-      );
+      ) +
+      (state.rtx.ours && !managed
+        ? strip(
+            "setup",
+            "RTX Remix",
+            "Installed by this launcher. You can take it out and get the replaced files back.",
+            small("rtx-out", "Remove", "clock"),
+          )
+        : "") +
+      (state.discord == null
+        ? ""
+        : '<div class="card gap"><label class="line"><div><b>Show on Discord</b><span class="hint">While the launcher is open, your Discord activity shows Project IV6 and whether you are playing.</span></div><input id="presence" type="checkbox" role="switch" aria-label="Show on Discord" class="switch" ' +
+          (state.discord ? "checked" : "") +
+          "></label></div>");
     h +=
-      '<div class="card gap"><h3>Before you install</h3><p class="text">Back up saves and your scripts folder. Remove old IV6 modules. Leave save slots 10–12 free for Character Switch. Standard requires Vulkan 1.3 and no other d3d9.dll beside the game.</p><h3>Changing your setup</h3><p class="text">Enable winter, start the game once and close it. Restore your previous files here, then select a new feature set. Modified files stay in an IV6-preserved folder.</p><h3>Something went wrong?</h3><p class="text">Include your game version, renderer and steps to reproduce. Remove personal information from any logs before sharing them.</p>' +
+      '<div class="card gap"><h3>Before you install</h3><p class="text">Make a backup on the Backups page. Remove old IV6 modules. Leave save slots 10–12 free for Character Switch. Standard requires Vulkan 1.3 and no other d3d9.dll beside the game.</p><h3>Changing your setup</h3><p class="text">Close GTA IV. Restore your previous files here, then select a new feature set. Modified files stay in an IV6-preserved folder.</p><h3>Something went wrong?</h3><p class="text">Include your game version, renderer and steps to reproduce. Remove personal information from any logs before sharing them.</p>' +
       '<div class="row wrap">' +
       button("discord", "Get help on Discord", "small discord", "discord") +
       small("support", "Get help on GitHub", "link") +
       "</div></div>";
   }
-  $("view").innerHTML = h + "</div>";
+  morph($("view"), h + "</div>");
   if ($("switches")) renderSwitches();
   if (active === "search" && $("search")) {
     $("search").focus({ preventScroll: true });
     $("search").setSelectionRange(cursor, cursor);
+  }
+  // The window stays hidden until there is something to see.
+  if (!shown) {
+    shown = true;
+    post("shown");
   }
 }
 function dependency(o) {
@@ -603,7 +742,50 @@ function dependency(o) {
     ? '<small class="hint">Requires ' + esc(match.label) + "</small>"
     : "";
 }
+const fsrText = [
+  "Off. The picture is the game’s own.",
+  "Full size, only smoother edges. Costs some fps.",
+  "Draws the world at 67% and rebuilds it. Looks close to full size.",
+  "Draws the world at 59% and rebuilds it.",
+  "Draws the world at 50% and rebuilds it. The most fps on a slow graphics card.",
+];
+const raysText = [
+  "Off. The light is the game’s own.",
+  "Every lamp and headlight throws real shadows.",
+  "Real shadows, and neon signs and lit walls light the street around them.",
+  "Path tracing: light travels on from wall to wall, as it does outside. The best picture, and the slowest.",
+];
+function about(o) {
+  const key = o.id.split(":").at(-1);
+  const text =
+    key === "FSRMode"
+      ? fsrText[o.value]
+      : key === "FSRFrameGeneration"
+        ? (o.value > 1 ? "Needs NVIDIA DLSS and a GeForce RTX 50; other cards make 2x." : "One generated picture between two real ones. Best from about 50 fps on.")
+        : key === "Upscaler"
+          ? (o.value ? "Sharper. Needs a GeForce RTX card; without one AMD FSR does the work." : "Works on every graphics card.")
+        : key === "RayTracing"
+          ? raysText[o.value] + " Needs a graphics card with ray tracing."
+        : key === "CarPaint"
+          ? "Lacquer, metal flakes and traced reflections on every car. Shown with Ray tracing: Full or Path tracing."
+        : key === "Sky"
+          ? "Volumetric clouds, sun, moon, stars and the weather of New York, in place of the game’s own sky."
+        : key === "LocalWeather"
+          ? "Storm cells over parts of the city, harbor fog, sea breeze and streets that dry slowly. Shown with Real sky and clouds."
+        : key === "WindForces"
+          ? "Gusts push high cars, motorbikes, boats and helicopters in a storm."
+        : key === "LivingWater"
+          ? "Waves follow the wind, boats leave a wake and everything that falls in makes rings."
+        : key === "Season"
+          ? (o.value === 1 ? "New York from snow to summer. Winter snow keeps growing until March." : "Trees and streets follow at the next start of the game.")
+        : key === "Drift"
+          ? "Leaves in autumn, petals in April, fireflies in June. Needs ray tracing and a season other than winter."
+          : "";
+  return text ? '<small class="hint">' + text + "</small>" : "";
+}
 function visualHint(name) {
+  if (name === "Graphics")
+    return '<small class="hint">Also in the game: Graphics</small>';
   const current = state.saved || {};
   if (name === "Winter")
     return button("zoom:guide:1", "In-game options", "small soft", "zoom");
@@ -635,11 +817,24 @@ function visualHint(name) {
     "zoom",
   );
 }
+// Other names people search for.
+const also = {
+  FSRMode: "AMD FSR NVIDIA DLSS super resolution fps sharp",
+  Upscaler: "AMD FSR NVIDIA DLSS super resolution",
+  FSRFrameGeneration: "AMD FSR NVIDIA DLSS frame gen FG fps multi",
+  RayTracing: "RTX path tracing light shadows neon",
+  CarPaint: "reflections ray tracing vehicle metallic",
+  Sky: "clouds sun moon stars weather",
+  LocalWeather: "rain storm fog",
+  LivingWater: "sea ocean waves",
+  Season: "summer spring autumn fall winter snow calendar",
+  Drift: "leaves petals fireflies",
+};
 function renderSwitches() {
   const list = tweaks.filter(
     (o) =>
       (!filter || o.group === filter) &&
-      (o.group + " " + o.label)
+      (o.group + " " + o.label + " " + (also[o.id.split(":").at(-1)] || ""))
         .toLowerCase()
         .includes(search.toLowerCase().trim()),
   );
@@ -658,11 +853,26 @@ function renderSwitches() {
               '<label class="line"><span>' +
               esc(o.label) +
               dependency(o) +
-              '</span><input class="switch" type="checkbox" role="switch" data-mod="' +
+              about(o) +
+              "</span>" +
+              (o.choices
+                ? '<select data-mod="' +
+                  esc(o.id) +
+                  '" aria-label="' +
+                  esc(o.label) +
+                  '">' +
+                  o.choices
+                    .map(
+                      (c, i) =>
+                        '<option value="' + i + '"' + (o.value === i ? " selected" : "") + ">" + c + "</option>",
+                    )
+                    .join("") +
+                  "</select></label>"
+                : '<input class="switch" type="checkbox" role="switch" data-mod="' +
               esc(o.id) +
               '" ' +
               (o.on ? "checked" : "") +
-              "></label>",
+              "></label>"),
           )
           .join("") +
         "</div>",
@@ -672,9 +882,55 @@ function renderSwitches() {
     html =
       '<div class="notice">Winter is off. Snow and holiday options take effect when winter is enabled again. Restart once with winter enabled before restoring.</div>' +
       html;
-  $("switches").innerHTML =
+  const all =
     html ||
     '<p class="text gap">No matching switches. Only installed modules appear here.</p>';
+  morph($("switches"), all);
+}
+const preset = () =>
+  flags.profile === "full" && flags.winter === "0" ? "dry" : flags.profile;
+function lastBackup() {
+  const last = state.backups?.[0];
+  return last
+    ? "Last backup · " + esc(backupName(last))
+    : "No backup yet. One click copies your saves, scripts and mod settings.";
+}
+const backupName = (b) =>
+  b.name
+    .replace(/^IV6 backup |\.zip$/g, "")
+    .replace(/^(\S+) (\d\d)-(\d\d)/, "$1, $2:$3")
+    .replace(" before restore", " · saved before a restore");
+const size = (kb) =>
+  kb < 1000 ? kb + " KB" : (kb / 1024).toFixed(kb < 10240 ? 1 : 0) + " MB";
+function working(title, hint, pause) {
+  busy = true;
+  $("modal").innerHTML =
+    "<h2>" +
+    title +
+    '</h2><progress id="meter" max="100" value="0"></progress><p id="progress">Preparing…</p><small>' +
+    hint +
+    "</small>" +
+    (pause
+      ? '<div class="row" id="pausing">' + button("pause", "Pause download", "soft") + "</div>"
+      : "");
+  if (!$("modal").open) $("modal").showModal();
+}
+function tileButton(action, yes, art, title, desc) {
+  return (
+    '<button class="option pic" data-action="' +
+    action +
+    '" aria-pressed="' +
+    yes +
+    '">' +
+    art +
+    '<span class="copy"><span class="between"><b>' +
+    esc(title) +
+    '</b><span class="tick">' +
+    icon("check") +
+    "</span></span><small>" +
+    esc(desc) +
+    "</small></span></button>"
+  );
 }
 document.addEventListener("input", (e) => {
   if (e.target.id === "search") {
@@ -703,7 +959,7 @@ function choice(key, value, title, desc) {
 const comparisons = {
   hud: {
     1: ["wanted", "IV6 HUD", "Cash, bank balance, ammo and wanted indicators."],
-    0: ["gtaphone", "GTA IV HUD", "Original weapon icon and wanted behaviour."],
+    0: ["gtaphone.webp", "GTA IV HUD", "Original weapon icon and wanted behaviour."],
   },
   guide: {
     1: [
@@ -719,14 +975,14 @@ const comparisons = {
       "24 apps, four handset options and optional phone services.",
     ],
     0: [
-      "gtaphone",
+      "gtaphone.webp",
       "GTA IV phone",
       "Original menus. Skips the IV6 phone, rides and vehicle shops.",
     ],
   },
   radar: {
-    1: ["driving", "IV6 radar", "Rectangular radar with GPS routes."],
-    0: ["gtaphone", "GTA IV radar", "Classic circular radar."],
+    1: ["driving.webp", "IV6 radar", "Rectangular radar with GPS routes."],
+    0: ["gtaphone.webp", "GTA IV radar", "Classic circular radar."],
   },
   pause: {
     0: ["map", "IV6 map", "Pan the 3D city and switch tabs with LB / RB."],
@@ -782,13 +1038,14 @@ const comparisons = {
     0: ["kcorner", "Screen corner", "Keep the gameplay camera on foot."],
   },
 };
+// The close-ups on the cards are cut out beforehand. "Enlarge" shows the whole picture.
 function shot(image, title) {
   return (
     '<img alt="' +
     esc(title) +
-    '" src="http://iv6.localhost/previews/' +
-    image +
-    '.jpg">'
+    '" decoding="async" src="http://iv6.localhost/previews/' +
+    (image.includes(".") ? image : image + ".jpg") +
+    '">'
   );
 }
 function compare(g, key) {
@@ -806,10 +1063,10 @@ function compare(g, key) {
       .map(({ value }) => {
         const [image, title, desc, colours] = items[value];
         const yes = flags[key] === value;
+        const close = ["radar", "hud", "modern"].includes(key);
         const art = image
           ? '<span class="still">' +
-            image
-              .split("+")
+            (close ? ["t-" + key + value + ".webp"] : image.split("+"))
               .map((x) => shot(x, title))
               .join("") +
             "</span>"
@@ -819,21 +1076,8 @@ function compare(g, key) {
               .join("") +
             "</span>";
         return (
-          '<div class="sample"><button class="option" data-action="pick:' +
-          key +
-          ":" +
-          value +
-          '" aria-pressed="' +
-          yes +
-          '">' +
-          art +
-          '<span class="copy"><span class="between"><b>' +
-          esc(title) +
-          '</b><span class="tick">' +
-          icon("check") +
-          "</span></span><small>" +
-          esc(desc) +
-          "</small></span></button>" +
+          '<div class="sample">' +
+          tileButton("pick:" + key + ":" + value, yes, art, title, desc) +
           (image
             ? '<button class="zoom" data-action="zoom:' +
               key +
@@ -930,10 +1174,18 @@ document.addEventListener("change", (e) => {
     renderSwitches();
     return;
   }
+  if (x.id === "presence") {
+    window.ipc.postMessage(JSON.stringify({ action: "presence", on: x.checked }));
+    return;
+  }
   if (x.dataset.mod) {
     x.disabled = true;
     window.ipc.postMessage(
-      JSON.stringify({ action: "toggle", id: x.dataset.mod, on: x.checked }),
+      JSON.stringify({
+        action: "toggle",
+        id: x.dataset.mod,
+        on: x.type === "checkbox" ? x.checked : +x.value,
+      }),
     );
     return;
   }
@@ -971,7 +1223,8 @@ document.addEventListener("click", (e) => {
   }
   if (a.startsWith("pick:")) {
     let [, k, v] = a.split(":");
-    flags[k] = v;
+    if (k === "profile" && v !== "custom") flags.winter = v === "dry" ? "0" : "1";
+    flags[k] = v === "dry" ? "full" : v;
     draw();
     document
       .querySelector('[data-action="' + a + '"]')
@@ -980,11 +1233,53 @@ document.addEventListener("click", (e) => {
   }
   if (a.startsWith("tab")) {
     tab = Number(a.slice(3));
-    go("features");
+    draw();
     return;
   }
   if (a === "close") {
     $("modal").close();
+    return;
+  }
+  if (a.startsWith("backup-pick:")) {
+    chosen = state.backups[Number(a.slice(12))];
+    const fits = chosen.installed === (state.status === "installed");
+    dialog(
+      "Restore this backup?",
+      "<b>" +
+        esc(backupName(chosen)) +
+        "</b><br><br>Close GTA IV first. Your current files are backed up before anything changes, and nothing is deleted." +
+        (chosen.mods && !fits
+          ? "<br><br>" +
+            (chosen.installed
+              ? "The mod settings in it need IV6 installed."
+              : "The mods in it are from before IV6. Restore previous files in Help &amp; repair to get them back.")
+          : ""),
+    );
+    $("modal")
+      .querySelector(".row")
+      .insertAdjacentHTML(
+        "beforeend",
+        (chosen.mods && fits ? button("backup-mods", "Mods and settings", "soft") : "") +
+          (chosen.saves ? button("backup-saves", "Restore saves", "primary") : ""),
+      );
+    $("modal").querySelector('[data-action="close"]').textContent = "Cancel";
+    return;
+  }
+  if (a === "backup-saves" || a === "backup-mods") {
+    working("Restoring your backup", "Leave the launcher open and GTA IV closed.");
+    window.ipc.postMessage(
+      JSON.stringify({
+        action: "backup-restore",
+        name: chosen.name,
+        part: a.slice(7),
+      }),
+    );
+    return;
+  }
+  if (a === "backup-now") {
+    if (page !== "backup") go("backup");
+    working("Backing up", "Leave the launcher open and GTA IV closed.");
+    post("backup");
     return;
   }
   if (a === "reset") {
@@ -997,30 +1292,24 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (a === "review") {
-    if (state.status === "empty" && state.valid && !state.archiveOk) {
-      dialog(
-        "Download Project IV6?",
-        "We’ll get the full 5.75 GB package from GitHub, verify it and return you to your selected features. Only your chosen files will be installed. You can also select an existing ZIP in Game setup.",
-        "quickzip",
-        "Save beside launcher",
-      );
-      $("modal")
-        .querySelector(".row")
-        .insertAdjacentHTML(
-          "afterbegin",
-          button("package", "Save as…", "soft"),
-        );
-      return;
-    }
-    if (state.status !== "empty" || !state.valid || !state.archiveOk) {
+    if (state.status === "external" || !state.valid) {
       go("setup");
       toast(
-        state.status === "installed"
-          ? "Restore the current setup first."
+        state.valid
+          ? "Remove the old IV6 installation first."
           : "Complete game setup to continue.",
       );
       return;
     }
+    const again = state.status !== "empty";
+    const old = state.status === "installed" && state.pack !== state.current;
+    const steps = [];
+    if (!state.archiveOk) steps.push("Download Project IV6 · 5.80 GB from GitHub");
+    if (flags.renderer === "rtx" && !state.rtx.ready)
+      steps.push("Download and set up RTX Remix · " + RTX_SIZE + " from xoxor4d’s GitHub");
+    if (again) steps.push("Take out your current IV6 setup");
+    if (flags.renderer !== "rtx" && state.rtx.ours) steps.push("Take out RTX Remix");
+    steps.push(old ? "Install version 1.6" : "Install your selection");
     let off = groups
       .slice(2)
       .flatMap((g) =>
@@ -1031,11 +1320,13 @@ document.addEventListener("click", (e) => {
             : [],
       );
     dialog(
-      "Install Project IV6 1.5?",
+      old ? "Update to Project IV6 1.6?" : again ? "Change your setup?" : "Install Project IV6 1.6?",
       "<b>" +
         (flags.renderer === "rtx" ? "RTX Remix" : "Standard") +
         " · " +
-        (flags.profile === "full"
+        (preset() === "dry"
+          ? "No Snow"
+          : flags.profile === "full"
           ? "Recommended"
           : flags.profile === "snow"
             ? "Snow Only"
@@ -1047,35 +1338,52 @@ document.addEventListener("click", (e) => {
             (flags.modern === "1"
               ? "IV6"
               : "Original GTA IV (no phone services)") +
+            (flags.winter === "0" ? "<br>Snow · Off" : "") +
             (off.length ? "<br>Disabled · " + esc(off.join(", ")) : "")
           : "") +
         (flags.profile === "snow"
           ? "<br><br>Snow with the GTA IV interface and phone. Holiday decorations and optional gameplay features start off."
           : "") +
-        "<br><br>Close the game and back up your saves and scripts first. Existing matching files will be moved to a local backup." +
+        (steps.length > 1
+          ? '<br><br><span class="steps">' +
+            steps.map((s, i) => i + 1 + "&nbsp; " + s).join("<br>") +
+            "</span>"
+          : "") +
+        "<br><br>Close the game first. " +
+        (again
+          ? "Mod settings return to their defaults. Files you edited are kept in IV6-preserved."
+          : "Replaced game files are kept and can be restored.") +
         (flags.profile === "full" ||
         (flags.profile === "custom" && flags.CharacterSwitch === "1")
           ? " Leave slots 10–12 free for Character Switch."
           : ""),
       "install",
-      "Install IV6",
+      old ? "Update IV6" : again ? "Change setup" : "Install IV6",
     );
+    $("modal")
+      .querySelector(".row")
+      .insertAdjacentHTML(
+        "beforebegin",
+        '<label class="line"><div><b>Back up my saves and mods first</b><span class="hint">' +
+          lastBackup() +
+          '</span></div><input id="copyfirst" type="checkbox" role="switch" aria-label="Back up first" class="switch" checked></label>',
+      );
     return;
   }
   if (a === "undo") {
     dialog(
       "Restore previous files?",
-      "Turn winter on, start GTA IV once and close it first. This removes the managed IV6 installation and restores your previous files. Edited files are kept separately.",
+      "Close GTA IV first. This removes the managed IV6 installation and restores your previous files. Edited files are kept separately.",
       "restore",
       "Restore",
     );
     return;
   }
   if (a === "fix") {
-    if (state.status === "installed" || state.status === "interrupted") {
+    if (["installed", "interrupted", "staging"].includes(state.status)) {
       dialog(
         "Restore before repairing",
-        "Restore your installation in Help & repair before verifying game files. If your game updated while winter was off, restore your compatible game backup, enable winter and launch it once before restoring IV6.",
+        "Restore your installation in Help & repair before verifying game files.",
       );
       return;
     }
@@ -1093,18 +1401,41 @@ document.addEventListener("click", (e) => {
     );
     return;
   }
-  if ((a === "package" || a === "quickzip") && $("modal").open)
+  if (a === "package" && $("modal").open)
     $("modal").close();
   if (a === "repair") {
     $("modal").close();
     go("setup");
   }
-  if (a === "install" || a === "restore") {
-    busy = true;
-    $("modal").innerHTML =
-      "<h2>" +
-      (a === "install" ? "Installing IV6" : "Restoring files") +
-      '</h2><progress id="meter" max="100" value="0"></progress><p id="progress">Preparing…</p><small>Leave the launcher open and GTA IV closed.</small>';
+  if (["install", "restore", "rtx-install", "rtx-remove"].includes(a)) {
+    const backup = !!$("copyfirst")?.checked;
+    const installing = a === "install" || a === "rtx-install";
+    const loads =
+      a === "rtx-install" ||
+      (a === "install" &&
+        (!state.archiveOk || (flags.renderer === "rtx" && !state.rtx.ready)));
+    working(
+      a === "install"
+        ? "Installing IV6"
+        : a === "rtx-install"
+          ? "Setting up RTX Remix"
+          : "Restoring files",
+      loads
+        ? "You can pause and go on later. Leave GTA IV closed."
+        : "Leave the launcher open and GTA IV closed.",
+      installing && loads,
+    );
+    window.ipc.postMessage(JSON.stringify({ action: a, flags, backup }));
+    return;
+  }
+  if (a === "rtx-out") {
+    dialog(
+      "Remove RTX Remix?",
+      "Close GTA IV first. This removes gta4-rtx and restores the files it replaced. Edited files are kept in IV6-preserved.",
+      "rtx-remove",
+      "Remove",
+    );
+    return;
   }
   if (a === "check") {
     up = null;

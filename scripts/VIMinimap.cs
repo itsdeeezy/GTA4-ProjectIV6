@@ -307,7 +307,9 @@ public class VIMinimap : Script
         IniWatch(iniFile ?? (iniFile = Path.Combine(gameDir, "scripts\\VIMinimap.ini")));
         now = sw.Elapsed.TotalSeconds; last = now; frame++; tick0 = SecT();
         if (test) TestHook();
-        if (!Enabled || !plugin) return;
+        // MM_Frame also starts the shared renderer and feeds the pause map.
+        // A stock radar still needs winter, the phone and options to draw.
+        if (!plugin) return;
         if (bars == -2) bars = Bars >= 0 ? Bars : (GunplayBars() ? 0 : 1);
         int ped = 0; try { Raw("GET_PLAYER_CHAR", 2, R0("GET_PLAYER_ID"), P(0), 0, 0); ped = OutI(0); } catch (Exception ex) { if (!rawErr) { rawErr = true; Log("raw natives: " + ex.Message); } }
         bool show = ped != 0 && R1("DOES_CHAR_EXIST", ped) != 0;      // the game decides the rest (it draws its radar or not)
@@ -324,7 +326,7 @@ public class VIMinimap : Script
             float spd = 0; if (car != 0) Raw("GET_CAR_SPEED", 2, car, P(0), 0, 0); else Raw("GET_CHAR_SPEED", 2, ped, P(0), 0, 0); spd = OutF(0);
             Vehicle v = null; Ped me = null;
             mf.speed = spd; mf.air = 0;
-            mf.flags = 1 | (inCar ? 2 : 0);
+            mf.flags = (Enabled ? 1 : 0) | (inCar ? 2 : 0);
             // The camera can still be outside when the player crosses the threshold.
             // Only request the actual interior on foot and when the scene bit is clear.
             if (!inCar) {
@@ -405,7 +407,7 @@ public class VIMinimap : Script
             bool gameRoute = false; try { gameRoute = GameRouteActive(); } catch { }
             if ((OnFoot || inCar || targetKind > 0 || gameRoute || wl > 0 || (mf.flags & 32) != 0 || zk || now < peekUntil) && !WheelOpen(inCar)) mf.flags |= 128;
             if (testCalm) { try { Function.Call("SET_MAX_WANTED_LEVEL", 0); Function.Call("CLEAR_WANTED_LEVEL", Player); } catch { } }
-            double q1 = SecT(); if (OwnWanted && !vihudTint) OwnWantedTint(); secMax[3] = Math.Max(secMax[3], SecT() - q1);
+            double q1 = SecT(); if (Enabled && OwnWanted && !vihudTint) OwnWantedTint(); secMax[3] = Math.Max(secMax[3], SecT() - q1);
             if (searchApi) { try { PoliceSearch(wl, p); } catch (EntryPointNotFoundException) { searchApi = false; Log("MM_Search missing (an older VIMinimap.asi): no police search on the pause map"); } catch { } }      // (p90)
         }
         double q2 = SecT();

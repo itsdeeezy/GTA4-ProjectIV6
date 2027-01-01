@@ -1,9 +1,10 @@
-PROJECT IV6 1.5 - WINTER
+PROJECT IV6 1.6
 
 The HUD is a changed version of GTA VI-Inspired HUD by Geckomacabre (https://github.com/Geckomacabre/GTA-VI-Inspired-HUD),
 rewritten for GTA IV with a new minimap. License: LICENSE_GTA-VI-Inspired-HUD.txt.
 
-New in 1.5: winter in Liberty City. Read Winter Guide.md for what to try and how to switch it off, CHANGELOG.txt for the
+New in 1.6: ray tracing, real clouds and stars, living water, seasons, DLSS and FSR (Standard), a Windows launcher and
+many fixes from your reports. Winter in Liberty City came with 1.5: read Winter Guide.md for what to try and how to switch it off, CHANGELOG.txt for the
 rest, KNOWN_FAULTS.txt for what is not perfect yet and SWITCHES.txt for every winter switch.
 How to install: INSTALL.txt at the top of the download.
 
@@ -18,7 +19,7 @@ The Import Garage cars get their own vehicle slots when the game starts. You do 
 ExtendedLimits. If the game cannot safely fit the cars, the rest of the mod still runs. Check IV6_Logs\IV6_Report.txt if the
 cars are missing. Vehicle credits are in ImportGarage\VehicleCredits.md.
 
-PROJECT IV6 1.5 - GTA 6 for GTA IV, in one package
+PROJECT IV6 1.6 - GTA 6 for GTA IV, in one package
 (GTA IV The Complete Edition 1.2.0.59)
 ======================================================================
 
@@ -335,7 +336,7 @@ GUNPLAY
     player found that it caused this on their setup.
   - Nothing at all (no Focus, no wheel): ScriptHookDotNet is not loading scripts. Open ScriptHookDotNet.log in the
     GTA IV folder and look at what it says about Gunplay. "'GTA.Ped' does not contain a definition for
-    'MemoryAddress'" there means an old Gunplay is still in the folder: remove it and install the full 1.5 package.
+    'MemoryAddress'" there means an old Gunplay is still in the folder: remove it and install the full 1.6 package.
   - Controller does nothing (no reticle when aiming, no Focus, no wheel): before 1.4 only the first controller slot was
     read; 1.4 reads all four.
   - Switching episodes (new game / load from the pause menu) inside one session: Gunplay starts fresh in the new

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
-  <moduleName>Project IV6 1.5</moduleName>
+  <moduleName>Project IV6 1.6</moduleName>
   <installSteps order="Explicit">
     <installStep name="Start here">
       <optionalFileGroups order="Explicit">
-        <group name="Project IV6 1.5 - pick one (Recommended is already selected)" type="SelectExactlyOne">
+        <group name="Project IV6 1.6 - pick one (Recommended is already selected)" type="SelectExactlyOne">
           <plugins order="Explicit">
             <plugin name="Recommended - everything (just click Finish / Install)">
               <description>Installs every Project IV6 feature with the recommended settings, including the Fast &amp; Furious cars. Pick your graphics below, then click Finish (Vortex) or Install (Mod Organizer 2).
@@ -1942,6 +1942,19 @@ I tested IV6 1.5 on gta4-rtx 1.8.0: driving, the ice rink, the phone and the pau
             <file source="standard\IV6Render64\d3d9vk_x64_27.dll" destination="IV6Render64\d3d9vk_x64_27.dll" />
             <file source="standard\IV6Render64\dxvk.conf" destination="IV6Render64\dxvk.conf" />
             <file source="standard\IV6Render64\IV6Render64.exe" destination="IV6Render64\IV6Render64.exe" />
+            <file source="standard\IV6Render64\moon.bin" destination="IV6Render64\moon.bin" />
+            <file source="standard\IV6Render64\nvngx_dlss.dll" destination="IV6Render64\nvngx_dlss.dll" />
+            <file source="standard\IV6Render64\nvngx_dlssg.dll" destination="IV6Render64\nvngx_dlssg.dll" />
+            <file source="standard\IV6 Licences\NVIDIA DLSS.txt" destination="IV6 Licences\NVIDIA DLSS.txt" />
+            <file source="standard\IV6 Licences\Living Water.txt" destination="IV6 Licences\Living Water.txt" />
+            <file source="standard\LivingWater.asi" destination="LivingWater.asi" />
+            <file source="standard\LivingWater.city" destination="LivingWater.city" />
+            <file source="standard\LivingWater.ini" destination="LivingWater.ini" />
+            <file source="standard\update\pc\textures\water.wtd" destination="update\pc\textures\water.wtd" />
+            <file source="standard\IV6Render64\FSR-SDK-License.md" destination="IV6Render64\FSR-SDK-License.md" />
+            <file source="standard\IV6Render64\amd_fidelityfx_framegeneration_vk.dll" destination="IV6Render64\amd_fidelityfx_framegeneration_vk.dll" />
+            <file source="standard\IV6Render64\amd_fidelityfx_loader_vk.dll" destination="IV6Render64\amd_fidelityfx_loader_vk.dll" />
+            <file source="standard\IV6Render64\amd_fidelityfx_upscaler_vk.dll" destination="IV6Render64\amd_fidelityfx_upscaler_vk.dll" />
             <file source="standard\IV6Render64\LICENSES.txt" destination="IV6Render64\LICENSES.txt" />
             <file source="standard\IV6Render64\render64.conf" destination="IV6Render64\render64.conf" />
             <file source="standard\plugins\GTAIV.EFLC.FusionFix.asi" destination="plugins\GTAIV.EFLC.FusionFix.asi" />
@@ -5575,6 +5588,19 @@ I tested IV6 1.5 on gta4-rtx 1.8.0: driving, the ice rink, the phone and the pau
             <file source="standard\IV6Render64\d3d9vk_x64_27.dll" destination="IV6Render64\d3d9vk_x64_27.dll" />
             <file source="standard\IV6Render64\dxvk.conf" destination="IV6Render64\dxvk.conf" />
             <file source="standard\IV6Render64\IV6Render64.exe" destination="IV6Render64\IV6Render64.exe" />
+            <file source="standard\IV6Render64\moon.bin" destination="IV6Render64\moon.bin" />
+            <file source="standard\IV6Render64\nvngx_dlss.dll" destination="IV6Render64\nvngx_dlss.dll" />
+            <file source="standard\IV6Render64\nvngx_dlssg.dll" destination="IV6Render64\nvngx_dlssg.dll" />
+            <file source="standard\IV6 Licences\NVIDIA DLSS.txt" destination="IV6 Licences\NVIDIA DLSS.txt" />
+            <file source="standard\IV6 Licences\Living Water.txt" destination="IV6 Licences\Living Water.txt" />
+            <file source="standard\LivingWater.asi" destination="LivingWater.asi" />
+            <file source="standard\LivingWater.city" destination="LivingWater.city" />
+            <file source="standard\LivingWater.ini" destination="LivingWater.ini" />
+            <file source="standard\update\pc\textures\water.wtd" destination="update\pc\textures\water.wtd" />
+            <file source="standard\IV6Render64\FSR-SDK-License.md" destination="IV6Render64\FSR-SDK-License.md" />
+            <file source="standard\IV6Render64\amd_fidelityfx_framegeneration_vk.dll" destination="IV6Render64\amd_fidelityfx_framegeneration_vk.dll" />
+            <file source="standard\IV6Render64\amd_fidelityfx_loader_vk.dll" destination="IV6Render64\amd_fidelityfx_loader_vk.dll" />
+            <file source="standard\IV6Render64\amd_fidelityfx_upscaler_vk.dll" destination="IV6Render64\amd_fidelityfx_upscaler_vk.dll" />
             <file source="standard\IV6Render64\LICENSES.txt" destination="IV6Render64\LICENSES.txt" />
             <file source="standard\IV6Render64\render64.conf" destination="IV6Render64\render64.conf" />
             <file source="standard\plugins\GTAIV.EFLC.FusionFix.asi" destination="plugins\GTAIV.EFLC.FusionFix.asi" />

@@ -13,7 +13,7 @@ static std::vector<Row> rows,fresh;/* fresh: pictures the game has just loaded, 
 struct Held{IDirect3DTexture9* t;const BYTE* bits;DWORD n;WORD w,h;bool one;};static Held held[32]={};static int turn=0;
 static DWORD crc(const BYTE* b,size_t n){static DWORD T[256];if(!T[255])for(DWORD i=0;i<256;i++){DWORD c=i;for(int k=0;k<8;k++)c=c&1?0xEDB88320u^(c>>1):c>>1;T[i]=c;}DWORD c=~0u;while(n--)c=T[(c^*b++)&255]^(c>>8);return ~c;}
 static void start(){
- const std::string dir=g_dir+"..\\VIWinter\\",ini=dir+"VIWinter.ini";char gone_[8];if(GetEnvironmentVariableA("IV6_WINTER_OFF",gone_,sizeof gone_)||!GetPrivateProfileIntA("Winter","Enabled",0,ini.c_str()))return;
+ const std::string dir=g_dir+"..\\VIWinter\\",ini=dir+"VIWinter.ini";char gone_[8];if(GetEnvironmentVariableA("IV6_WINTER_OFF",gone_,sizeof gone_)||!WinterAtStart(ini.c_str(),0))return;
  bool any=false;for(const char* k:{"BetterPeople","BetterHeads","BetterHair","BetterClothes"})any=any||GetPrivateProfileIntA("Winter",k,0,ini.c_str())!=0;if(!any)return;
  FILE* f=fopen((dir+"people.bin").c_str(),"rb");if(!f)return;DWORD h[4]={};if(fread(h,4,4,f)==4&&h[0]==0x3143504e&&h[1]<100000&&h[2]<100000&&h[3]<100000){for(DWORD i=0;i<h[1];i++){BYTE q[16];if(fread(q,16,1,f)!=1)break;Row r;memcpy(&r,q,8);rows.push_back(r);}fseek(f,long(16+h[1]*16+h[2]*20),SEEK_SET);for(DWORD i=0;i<h[3];i++){Row r;if(fread(&r,8,1,f)!=1)break;rows.push_back(r);}}fclose(f);
  std::sort(rows.begin(),rows.end());wanted=!rows.empty();Log("people's pictures: %zu known (%lu colour, %lu relief and gloss)",rows.size(),h[1],h[3]);

@@ -67,7 +67,10 @@ static void look(P c){
  }
  if(loading()){at=0;in=scene=false;return;} // retry even if the camera stays still
  if(m>.0004f||!at){last=c;room=find(c,m<1&&room>=0?.6f:0.f);}
- at=GetTickCount();float px=0,py=0,pz=0;bool fresh=false,inside=false;{std::lock_guard<std::mutex> l(g_m);px=g_frame.x;py=g_frame.y;pz=g_frame.z;fresh=g_frameTick&&at-g_frameTick<2000;inside=(g_frame.flags&(256|512))!=0;}
+ const WinterViewSample player=ReadWinterView();
+ at=GetTickCount();
+ const float px=player.x,py=player.y,pz=player.z;
+ const bool fresh=player.tick&&at-player.tick<2000,inside=player.interior;
  // A camera several floors above the player is also a separate view.
  scene=!fresh||(c.x-px)*(c.x-px)+(c.y-py)*(c.y-py)+(T_roomrange>.5f?(c.z-pz)*(c.z-pz):0.f)>64;
  static bool before=false;static int beside=-1;if(!scene)beside=-1;else if(room>=0)beside=room;else if((m>.0004f||!before||again)&&!(before&&m<1&&glides(c,beside)))beside=bay(c);before=scene;if(beside>=0)room=beside;

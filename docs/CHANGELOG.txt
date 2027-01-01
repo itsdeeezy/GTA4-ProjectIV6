@@ -1,3 +1,46 @@
+1.6
+Everything here is for Standard graphics unless it says otherwise. Each part has its own switch: hold V or Back > OPTIONS > Winter and Christmas, or Mod settings in the launcher.
+
+RAY TRACING AND PATH TRACING (needs a graphics card with ray tracing, off at first)
+- Street lamps, neon signs, headlights and tail lights light up what is around them and throw real shadows.
+- Light bounces off walls and streets. Wet roads, puddles, cars and glass mirror the city.
+- Path tracing follows the light even further. It is the heaviest setting.
+- Real car paint: metallic flakes, clear coat and true mirror pictures of the street, the sky and the lamps, on paint, chrome and rims (with ray tracing).
+
+SKY AND WEATHER
+- Real clouds with their own shapes that drift with the wind and change with the weather. The sun gets warmer towards the evening, and the moon has its real face and phases.
+- At night: over 9,000 real stars, the planets, the Milky Way and shooting stars.
+- New York weather: storm cells that pass over parts of the city, fog from the harbor, sea breeze, the warmer city. Streets stay wet after the rain and dry slowly.
+
+THE SEA
+- Living Water: waves follow the wind, boats leave a wake and everything that falls in makes rings. With ray tracing the water mirrors the skyline.
+
+SEASONS
+- The city has a year now: a long winter in which the snow keeps growing, blossoms in spring, green summers and colorful trees in autumn with falling leaves. Or pick one season and keep it.
+- Trees and streets of a new season are complete after the next start of the game.
+
+NVIDIA DLSS, AMD FSR AND FRAME GENERATION
+- On the game's own Graphics page: Native AA, Quality, Balanced and Performance, made by DLSS (GeForce RTX) or FSR (any card). Frame generation has its own switch. Everything starts off.
+
+THE WINDOWS LAUNCHER
+- Installs, updates, backs up and removes Project IV6 in a few clicks, and can set up gta4-rtx from its official page. Get it on GitHub: https://github.com/itsdeeezy/GTA4-ProjectIV6
+- No Snow keeps everything except the snow. Snow Only keeps GTA IV's own interface and phone.
+
+FIXED FROM YOUR REPORTS
+- The game closing after about 18 seconds with error 0xE0434352: Windows marks files you unpack from a download and .NET then refuses our scripts. IV6 now removes that mark from its own files when the game starts.
+- First Date: the bowling game starts with a full set of weapons on your back. The weapon straps step aside in missions, interiors and minigames.
+- Motorbikes leave one track in the snow, cars two.
+- With GTA IV's own radar and menu selected, the options screen, the phone, snow and the map work again.
+- The bank shows the exact amount on high balances.
+- Import cars: the engine sound no longer drops out when the frame rate dips.
+- GPS: picks the better of two routes to your pin and recalculates faster after a wrong turn or a U-turn.
+- An incoming call takes priority in the phone, also in a parked car.
+- Winter off now also keeps FusionFix's New Year snow away.
+- Directions on the phone and the map change right away when your route changes.
+- You can walk while you hold the phone in your hand.
+- Switching characters or loading a save in the middle of a mission is refused now. It could close the game.
+- Snow on the wheels is packed into the tread and turns with the wheel.
+
 1.5
 WINTER
 - Snow all over Liberty City: streets, parks, roofs, stairs, sills, trees and parked cars. It is packed where cars drive and deep where nobody walks. Streets under the elevated railway and under bridges have snow too. Tunnels stay bare.

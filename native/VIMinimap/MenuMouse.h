@@ -519,7 +519,7 @@ static void begin(IDirect3DDevice9* dev,float w,float h,float top,bool opening,b
         command(w,h);
         if (map && click && y>=top && now-changed>=100) down=heldMap=true;
     }
-    if (map && visible && y>=top && !state.modal) {
+    if (map && visible && y>=top && !state.modal && (dx || dy || click || heldMap || wheel)) {
         g_pmCurX=x-dx; g_pmCurY=y-dy;
         g_pmCurMoved=g_pmCurInit=true;
     }
@@ -743,7 +743,7 @@ static void finish(IDirect3DDevice9* dev,bool cards,bool alert,float bar) {
         RoundRect(b,h.l,h.b-2*s,h.r,h.b,s,15,Acc(.45f,.94f));
     }
     // The map already draws its own ring over the terrain.
-    if (!inMap || y<bar || hot.kind!=None) {
+    if (!inMap || y<bar || hot.kind!=None || PlacesPanel(x,y,bar,s,g_plCat,g_plRowsN)) {
         const UIRect uv=WhiteUV();
         for (int pass=0;pass<2;++pass) {
             const DWORD color=pass ? RGBA(252,252,255,.98f) : RGBA(22,20,34,.72f);

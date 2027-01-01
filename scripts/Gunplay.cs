@@ -104,7 +104,7 @@ public class Gunplay : Script
 
     class Trk
     {
-        public Ped ped; public int key; public double seen, hitTime = -99, fleeAt = -1, armedSeen = -99; public bool focusVital, dead, armed, hostile, incap, cop, mission;
+        public Ped ped; public int key; public double seen, hitTime = -99, fleeAt = -1, armedSeen = -99; public bool focusVital, dead, armed, hostile, incap, cop, mission, protectedHit;
         public float dist; public int zone; public Vector3 at;
     }
     readonly Dictionary<int, Trk> trk = new Dictionary<int, Trk>();
@@ -159,8 +159,9 @@ public class Gunplay : Script
             case 14: case 15: case 34: return WeaponSlot.Rifle;
             case 16: case 17: case 35: return WeaponSlot.Sniper;
             case 18: case 21: return WeaponSlot.Heavy;
+            case 41: return WeaponSlot.Unarmed;      // a parachute never drives gun aim, even with a mismatched API slot
         }
-        if (api == WeaponSlot.Unarmed && t >= 21 && t <= 44 && t != 41) return WeaponSlot.Rifle;      // an episode gun the table does not list: still a gun (IV's own 7..20 keep the API's slot)
+        if (api == WeaponSlot.Unarmed && t >= 21 && t <= 44) return WeaponSlot.Rifle;      // an episode gun the table does not list: still a gun (IV's own 7..20 keep the API's slot)
         return api;
     }
     static readonly float[] WX = { 0f, 0.213f, 0.2685f, 0.213f, 0f, -0.213f, -0.2685f, -0.213f };      // slot centres, fractions of the screen height
@@ -632,6 +633,7 @@ public class Gunplay : Script
     // (1.2 theme v2) VIMinimap.ini [Look] Theme: 0 GTA 6, 1 GTA IV, 2 TLAD, 3 TBoGT - GTA 6's wheel in every look, its glow and
     // in-hand arc in the episode's colours (hudColor.dat: IV's menu orange, TLAD's red, TBoGT's pink and blue)
     [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl)] static extern int MM_Theme();
+    [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl)] static extern int MM_Episodes();
     static bool themeOk = true; int theme;
     static int ThemeNow() { if (!themeOk) return 0; try { return MM_Theme(); } catch { themeOk = false; return 0; } }
     bool ViHud() { if (viHud < 0) { try { viHud = GetModuleHandleA("VIMinimap.asi") != IntPtr.Zero ? 1 : 0; } catch { viHud = 0; } Log("VI HUD " + (viHud == 1 ? "found: blurred wheel backdrop, quick slots bottom left" : "not found")); } return viHud == 1; }
@@ -692,8 +694,19 @@ public class Gunplay : Script
         Log("start fresh: " + why);
         // nothing of the old world is ours any more: forget it without touching it (the numbers may be someone else's now)
         aimCamOn = false; aimCam = 0; kcOn = false; kcSetInv = false; killCam = 0; kcVictim = null;
-        if (wheelOn || wheelCamOff) { wheelOn = false; wheelCamOff = false; for (int i = 0; i < 8; i++) wTex[i] = 0; for (int i = 0; i < 8; i++) iTex[i] = 0; }
-        live.Clear(); pending.Clear();
+        // A type number can point to a different weapon after an episode change.
+        // Forget the old locker and texture IDs without releasing the new world's handles.
+        lastGunType = wheelSel = wheelCur = episode = -1;
+        wheelOn = wheelCamOff = testWheel = wkPrev = tabPrev = false;
+        lockerOn = lockerInit = lkSel = lkBack = lkStow = false;
+        lockerSeenAt = lockerDone = wheelTab = 0;
+        for (int i = 0; i < 8; i++)
+        {
+            wType[i] = lockType[i] = -1;
+            wClip[i] = wAmmo[i] = lockAmmo[i] = wTex[i] = iTex[i] = lockTex[i] = 0;
+        }
+        try { AppDomain.CurrentDomain.SetData("VI.Trunk.LoadoutOn", false); AppDomain.CurrentDomain.SetData("VI.WheelOpen", 0); } catch { }
+        live.Clear(); pending.Clear(); trk.Clear();
         lastClip = -1; lastWeapon = -1; lastHealth = -1; glovesApplied = false;
         texTried = false; txd = -1; texRetryAt = 0;
         texNone = -1; texCalRes = -2; texBad = false; dotOk = true; texRechecks = 0;      // (1209) the blank handle and the size check are measured again in the new world
@@ -1459,28 +1472,47 @@ public class Gunplay : Script
         if (dbg) Log("shot zone " + shotZone + " key " + shotKey + " focus " + focus);
     }
 
+    static bool StoryActive()
+    {
+        try { return Function.Call<bool>("GET_MISSION_FLAG"); } catch { return true; }
+    }
+    static bool StoryActor(Trk t)
+    {
+        if (t.mission || StoryActive()) return true;
+        try { return t.ped.isRequiredForMission; } catch { return true; }
+    }
+
     void WatchHits(Ped me)
     {
         if (now - shotTime > 3.0) { CheckFlee(me); return; }
         foreach (Trk t in live)
         {
             if (!t.ped.Exists()) continue;
-            bool hit = false;
+            bool hit = false, protect = false;
             try
             {
-                if (Function.Call<bool>("HAS_CHAR_BEEN_DAMAGED_BY_CHAR", t.ped, me, false)) { hit = true; Function.Call("CLEAR_CHAR_LAST_DAMAGE_ENTITY", t.ped); }
+                if (Function.Call<bool>("HAS_CHAR_BEEN_DAMAGED_BY_CHAR", t.ped, me, false))
+                {
+                    // The story may consume this marker to advance its own encounter.
+                    // Count it once until it clears. Never erase the mission's evidence.
+                    protect = !MissionVitals && StoryActor(t);
+                    hit = !t.protectedHit;
+                    t.protectedHit = protect;
+                    if (!protect) Function.Call("CLEAR_CHAR_LAST_DAMAGE_ENTITY", t.ped);
+                }
+                else t.protectedHit = false;
             }
             catch { }
             if (hit)
             {
                 t.hitTime = now; if (!pending.Contains(t)) pending.Add(t); if (!Down(t.ped) && !(now - hitMarkAt < 0.2 && hitMarkKind > 0)) { hitMarkAt = now; hitMarkKind = 0; }
                 // the game says which bone the bullet hit; the aim line through the vitals is the fallback
-                int bone = 0; try { Pointer pb = typeof(int); Function.Call("GET_CHAR_LAST_DAMAGE_BONE", t.ped, pb); bone = (int)pb; Function.Call("CLEAR_CHAR_LAST_DAMAGE_BONE", t.ped); } catch { }
+                int bone = 0; try { Pointer pb = typeof(int); Function.Call("GET_CHAR_LAST_DAMAGE_BONE", t.ped, pb); bone = (int)pb; if (!protect) Function.Call("CLEAR_CHAR_LAST_DAMAGE_BONE", t.ped); } catch { }
                 if (bone > 0) { try { string bn = ((Bone)bone).ToString(); if (bn.StartsWith("Head") || bn.Contains("Face")) { headshots++; AppDomain.CurrentDomain.SetData("Gunplay.Headshots", headshots); } } catch { } }      // (2026-12-09) VI Skills: GTA 6's profile Focus from headshots
                 int zone = bone > 0 ? ZoneOfBone(bone) : ((t.key == shotKey && now - shotTime < 0.8) ? shotZone : Z_NONE);
                 if (zone == Z_NONE && t.key == shotKey && now - shotTime < 0.8) zone = shotZone;      /* a bone the table does not class (torso ids): what the reticle was on */ t.zone = zone;
                 if (dbg) Log("hit key " + t.key + " zone " + zone + " bone " + bone + " focus " + shotFocus + " dist " + F(t.dist));
-                if (shotFocus && zone != Z_NONE) Gore(t.ped, bone, zone);      /* the game's own blood effects at the spot that was hit */ if (shotFocus && VitalShots && zone != Z_NONE && !t.ped.isDead)
+                if (!protect && shotFocus && zone != Z_NONE) Gore(t.ped, bone, zone);      /* the game's own blood effects at the spot that was hit */ if (!protect && shotFocus && VitalShots && zone != Z_NONE && !t.ped.isDead)
                 {
                     if (zone == Z_KILL) {
                         if (!t.mission && !t.ped.isRequiredForMission && !t.focusVital) {
@@ -1512,16 +1544,8 @@ public class Gunplay : Script
     void Incapacitate(Trk t, Ped me, bool leg)
     {
         if (t.incap) return;
-        // (12-11, Nexus: Corner Kids - "the police get stuck in place, you can't kill them, the mission can't progress") a story
-        // mission's own people (its cops, its gang) run on the mission's orders with their reactions blocked: disarmed and
-        // ragdolled by a limb shot they stand there with nothing to do. On a mission its people take the shot as normal damage
-        // (head / heart shots still kill). MissionVitals = 1 in Gunplay.ini gives the old disarm / drop back.
-        if (!MissionVitals)
-        {
-            bool req = t.mission; try { req = t.ped.isRequiredForMission; } catch { }
-            bool onMission = false; try { onMission = Function.Call<bool>("GET_MISSION_FLAG"); } catch { }
-            if (onMission && (req || t.cop)) { t.incap = true; hitMarkAt = now; hitMarkKind = 0; Log("limb shot key " + t.key + " on a mission's " + (req ? "man" : "cop") + ": normal damage, no disarm"); return; }
-        }
+        // MissionVitals = 1 explicitly allows the old limb reactions.
+        if (!MissionVitals && StoryActor(t)) return;
         t.incap = true; hitMarkAt = now; hitMarkKind = 1; meter = Math.Min(1f, meter + FocusVitalGain);
         try { t.ped.DropCurrentWeapon(); } catch { }
         try { t.ped.ForceRagdoll(leg ? 4500 : 1400, false); } catch { }
@@ -1534,7 +1558,7 @@ public class Gunplay : Script
         foreach (Trk t in live)
         {
             if (t.fleeAt < 0 || now < t.fleeAt) continue;
-            if (t.dead || t.focusVital || !t.ped.Exists() || t.ped.isDead) { t.fleeAt = -1; continue; }
+            if (t.dead || t.focusVital || !t.ped.Exists() || t.ped.isDead || StoryActor(t)) { t.fleeAt = -1; continue; }
             if (t.ped.isRagdoll) { t.fleeAt = now + 0.4; continue; }
             t.fleeAt = -1;
             try { t.ped.Task.ClearAll(); t.ped.Task.FleeFromChar(me); } catch { }
@@ -1612,7 +1636,61 @@ public class Gunplay : Script
         if (ep == 2 && Array.IndexOf(IconsE2, t) >= 0) return "gp_e2w" + t;
         return Array.IndexOf(IconsBase, t) >= 0 ? "gp_w" + t : null;
     }
-    int WTex(int t) { string n = IconName(episode, t); return n == null ? 0 : TexChecked(n); }      // (1209) 0 for a blank picture: the tile shows the name
+    // IV6 shared weapons. An EPISODIC number alone is ambiguous. Query only a known
+    // wheel/trunk type and only when its model is installed. No streaming requests.
+    static string SharedWeaponModel(int t)
+    {
+        switch (t)
+        {
+            case 21: return "w_e1_glauncher";      // both episodes have a type 21
+            case 22: return "w_e1_sweeper";
+            case 24: return "w_e1_cuehalf";
+            case 26: return "w_e1_sawnoff";
+            case 27: return "w_e1_cz75";
+            case 28: return "w_e1_pipebomb";
+            case 29: return "w_e2_44amag";
+            case 30: return "w_e2_aa12_exp";
+            case 31: return "w_e2_aa12";
+            case 32: return "w_e2_p90";
+            case 33: return "w_e2_uzi";
+            case 34: return "w_e2_m249";
+            case 35: return "w_e2_dsr1";
+            case 36: return "w_e2_stickybomb";
+            default: return null;
+        }
+    }
+    static string EquippedIcon(int ep, int t)
+    {
+        string standard = IconName(ep, t);
+        if (t != 21 && standard != null) return standard;
+        string expected = SharedWeaponModel(t);
+        if (expected == null) return standard;
+        try
+        {
+            // Stored trunk entries may outlive the loader or a campaign change.
+            // Never query a donor weapon until this campaign has been registered.
+            if (ep < 0 || ep > 2 || MM_Episodes() != ep) return standard;
+            int a = new Model(expected).Hash;
+            int b = t == 21 ? new Model("w_e2_glauncher").Hash : 0;
+            bool hasA = a != 0 && Function.Call<bool>("IS_MODEL_IN_CDIMAGE", a);
+            bool hasB = b != 0 && Function.Call<bool>("IS_MODEL_IN_CDIMAGE", b);
+            if (!hasA && !hasB) return standard;
+            GTA.Native.Pointer pm = typeof(int);
+            Function.Call("GET_WEAPONTYPE_MODEL", t, pm);
+            int actual = (int)pm;
+            if (hasB && actual == b) return IconName(2, t);
+            if (hasA && actual == a) return IconName(t <= 28 ? 1 : 2, t);
+        }
+        catch { }      // unavailable native: retain the active episode's original behavior
+        return standard;
+    }
+    int WTex(int t)
+    {
+        string n = epForce >= 0 ? IconName(episode, t) : EquippedIcon(episode, t);
+        int h = n == null ? 0 : TexChecked(n);      // blank picture falls back to the name
+        if (test && t >= 21) Log("wheel icon ep " + episode + " type " + t + " " + (n ?? "text") + " handle " + h);
+        return h;
+    }
 
     static string WName(int t)
     {
@@ -1634,9 +1712,10 @@ public class Gunplay : Script
     bool WheelInput()
     {
         if (testWheel) return true;
+        if (!wheelOn && FlagOn("VI.Menu")) { wkDownAt = -1; return false; }
         bool fg = false;
         try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); fg = pid == myPid; } catch { }
-        if (!fg) return false;
+        if (!fg) { wkDownAt = -1; return false; }
         if (WheelKey != 0 && (GetAsyncKeyState(WheelKey) & 0x8000) != 0) return true;
         return PadWheel != 0 && padOk && (pad.buttons & PadWheel) != 0;
     }
@@ -1709,7 +1788,7 @@ public class Gunplay : Script
             AppDomain.CurrentDomain.SetData("VI.Trunk.LoadoutOn", lockerOn && wheelOn);
         }
         catch { }
-        if (curType > 0) lastGunType = curType;
+        if (curType > 0 && curType != 41) lastGunType = curType;
         bool wk = WheelInput();
         if (!wheelOn)
         {
@@ -1719,7 +1798,7 @@ public class Gunplay : Script
             {
                 // a short tap: put the weapon away, or take the last one out again
                 wkDownAt = -1;
-                if (onFoot && !TrunkOpen() && !Game.isGameKeyPressed(GameKey.Aim) && !(padOk && pad.lt > 70))     // (LB is also the shoulder swap while aiming; LOADOUT at a trunk)
+                if (curType != 41 && onFoot && !TrunkOpen() && !Game.isGameKeyPressed(GameKey.Aim) && !(padOk && pad.lt > 70))     // (LB is also the shoulder swap while aiming; LOADOUT at a trunk)
                 {
                     if (curType > 0) Function.Call("SET_CURRENT_CHAR_WEAPON", me, 0, true);
                     else if (lastGunType > 0 && Function.Call<bool>("HAS_CHAR_GOT_WEAPON", me, lastGunType)) Function.Call("SET_CURRENT_CHAR_WEAPON", me, lastGunType, true);
@@ -1768,7 +1847,7 @@ public class Gunplay : Script
             try
             {
                 GTA.value.Weapon w = me.Weapons.inSlot(WSlot[i]);
-                if (w != null && w.isPresent) { wType[i] = (int)w.Type; wAmmo[i] = w.Ammo; if (i != 5 && i != 6) wClip[i] = w.AmmoInClip; }
+                if (w != null && w.isPresent && (int)w.Type != 41) { wType[i] = (int)w.Type; wAmmo[i] = w.Ammo; if (i != 5 && i != 6) wClip[i] = w.AmmoInClip; }
             }
             catch { }
             if (i == 6 && wType[i] < 0) wType[i] = 0;                 // nothing in the melee slot: his fists
@@ -1796,7 +1875,7 @@ public class Gunplay : Script
         if (dbg) Log("pick weapon " + type + " aiming " + aiming + " cover " + cover + " mode " + swapMode);
         if (cover) Function.Call("SET_CURRENT_CHAR_WEAPON", me, type, false);      // in cover never forced (forcing it, or clearing his tasks, pulls him out of cover)
         else if (!aiming || swapMode == 0) Function.Call("SET_CURRENT_CHAR_WEAPON", me, type, true);
-        else if (swapMode == 1) Function.Call("SET_CURRENT_CHAR_WEAPON", me, type, false);
+        else if (swapMode == 1 || StoryActive()) Function.Call("SET_CURRENT_CHAR_WEAPON", me, type, false);
         else
         {
             // the new gun in his hand and his tasks cleared: the game takes the aim again at once with the new gun's

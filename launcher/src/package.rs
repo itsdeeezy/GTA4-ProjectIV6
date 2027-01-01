@@ -14,14 +14,15 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
 };
 
+pub const NAME: &str = "Project IV6 1.6.zip";
 const BASE: &str =
-    "https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/data-1.5.0/IV6-1.5.zip";
-const SHA: &str = "1ae404ee417b48fd41c63bd4f1b02f371d559789cadd4f8ca3a8ad007afeaa95";
-const SIZES: [u64; 3] = [2_000_000_000, 2_000_000_000, 1_749_538_941];
-const TOTAL: u64 = SIZES[0] + SIZES[1] + SIZES[2];
-type Progress<'a> = &'a dyn Fn(u32, &str);
+    "https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/data-1.6.0/IV6-1.6.zip";
+pub(crate) const SHA: &str = "ef707211680e986b152a10554f16b1cd02159d5be0aa1907fd2deb1c2d266111";
+const SIZES: [u64; 3] = [2_000_000_000, 2_000_000_000, 1_834_546_154];
+pub(crate) const TOTAL: u64 = SIZES[0] + SIZES[1] + SIZES[2];
+pub(crate) type Progress<'a> = &'a dyn Fn(u32, &str);
 
-fn open_partial(path: &Path) -> Result<File> {
+pub(crate) fn open_partial(path: &Path, most: u64) -> Result<File> {
     let mut opts = OpenOptions::new();
     opts.read(true)
         .write(true)
@@ -46,7 +47,7 @@ fn open_partial(path: &Path) -> Result<File> {
     );
     let len = file.metadata()?.len();
     ensure!(
-        len <= TOTAL,
+        len <= most,
         "The partial file is too large. Choose another ZIP name."
     );
     if len != 0 {
@@ -61,10 +62,10 @@ fn open_partial(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-fn active(cancel: &AtomicBool) -> Result<()> {
+pub(crate) fn active(cancel: &AtomicBool) -> Result<()> {
     ensure!(
         !cancel.load(Ordering::Relaxed),
-        "Download paused. Choose the same ZIP name to resume."
+        "Download paused. Start it again to resume."
     );
     Ok(())
 }
@@ -118,15 +119,16 @@ fn stream(
     active(cancel)
 }
 
-fn fetch(
-    index: usize,
+/// Adds the missing bytes of one release file behind `base`.
+pub(crate) fn fetch(
+    url: &str,
     base: u64,
+    size: u64,
     file: &mut File,
     buf: &mut [u8],
-    cb: Progress<'_>,
+    received: &dyn Fn(u64),
     cancel: &AtomicBool,
 ) -> Result<()> {
-    let size = SIZES[index];
     let done = file
         .seek(SeekFrom::End(0))?
         .checked_sub(base)
@@ -134,27 +136,8 @@ fn fetch(
     if done >= size {
         return Ok(());
     }
-    let url = format!("{BASE}.{:03}", index + 1);
-    let mut req = ureq::get(url)
-        .header(
-            "User-Agent",
-            concat!("IV6-Launcher/", env!("CARGO_PKG_VERSION")),
-        )
-        .header("Accept-Encoding", "identity");
-    if done > 0 {
-        req = req.header("Range", format!("bytes={done}-"));
-    }
     active(cancel)?;
-    // Avoid a total-transfer timeout for large releases on slower connections.
-    let mut response = req
-        .config()
-        .https_only(true)
-        .timeout_resolve(Some(Duration::from_secs(10)))
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(20)))
-        .timeout_per_read(Some(Duration::from_secs(15)))
-        .build()
-        .call()?;
+    let mut response = open(url, done)?;
     active(cancel)?;
     let skip = prefix(
         response.status().as_u16(),
@@ -172,31 +155,93 @@ fn fetch(
         );
     }
     let input = response.body_mut().with_config().limit(size + 1).reader();
-    if skip != 0 {
-        cb(
-            ((base + done) * 94 / TOTAL) as u32,
-            "Resuming the current part",
-        );
-    }
     stream(input, file, buf, skip, size - done, cancel, |written| {
-        let received = base + done + written;
-        cb(
-            (received * 94 / TOTAL) as u32,
-            &format!(
-                "Part {} of 3  ·  {:.2} / 5.75 GB",
-                index + 1,
-                received as f64 / 1e9
-            ),
-        );
+        received(done + written)
     })
 }
 
-fn verify(
+pub(crate) fn open(url: &str, done: u64) -> Result<ureq::http::Response<ureq::Body>> {
+    let mut req = ureq::get(url)
+        .header(
+            "User-Agent",
+            concat!("IV6-Launcher/", env!("CARGO_PKG_VERSION")),
+        )
+        .header("Accept-Encoding", "identity");
+    if done > 0 {
+        req = req.header("Range", format!("bytes={done}-"));
+    }
+    // Avoid a total-transfer timeout for large releases on slower connections.
+    Ok(req
+        .config()
+        .https_only(true)
+        .timeout_resolve(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .timeout_per_read(Some(Duration::from_secs(15)))
+        .build()
+        .call()?)
+}
+
+/// Where the package goes when the player did not choose: a started download first, then
+/// beside the launcher, in Downloads or in the game folder, whichever has the space.
+pub fn place(game: &Path) -> Result<std::path::PathBuf> {
+    let mut dirs = vec![std::env::current_exe()?.parent().context("folder")?.to_owned()];
+    dirs.extend(crate::updates::downloads().ok());
+    dirs.push(game.to_owned());
+    let files: Vec<_> = dirs.iter().map(|d| d.join(NAME)).collect();
+    if let Some(f) = files.iter().find(|f| partial(f).is_file()) {
+        return Ok(f.clone());
+    }
+    files
+        .into_iter()
+        .zip(dirs)
+        .find(|(f, d)| {
+            let probe = d.join(format!(".iv6-{}.tmp", std::process::id()));
+            let writable = File::create_new(&probe).is_ok();
+            let _ = std::fs::remove_file(probe);
+            writable && !f.exists() && crate::game::free(d) > TOTAL + 512 * 1024 * 1024
+        })
+        .map(|(f, _)| f)
+        .context("Free 6.3 GB on one of your drives for the Project IV6 download.")
+}
+
+fn partial(dest: &Path) -> std::path::PathBuf {
+    dest.with_extension("zip.iv6-1ae404ee.part")
+}
+
+/// Runs a download step again after a dropped connection.
+pub(crate) fn patient(
+    cancel: &AtomicBool,
+    wait: &dyn Fn(),
+    step: &mut dyn FnMut() -> Result<()>,
+) -> Result<()> {
+    for attempt in 0..3 {
+        active(cancel)?;
+        let result = step();
+        active(cancel)?;
+        match result {
+            Ok(()) => break,
+            Err(e) if attempt == 2 => {
+                return Err(e).context("Download paused. Start it again to resume.");
+            }
+            Err(_) => {
+                wait();
+                for _ in 0..(20 << attempt) {
+                    active(cancel)?;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn verify(
     mut input: impl Read,
     size: u64,
     digest: &str,
     buf: &mut [u8],
-    cb: Progress<'_>,
+    cb: &dyn Fn(u64),
     cancel: &AtomicBool,
 ) -> Result<bool> {
     let mut hash = Sha256::new();
@@ -210,10 +255,7 @@ fn verify(
         hash.update(&buf[..n]);
         count += n as u64;
         if count >= next {
-            cb(
-                94 + (count * 5 / size) as u32,
-                "Checking the complete ZIP against the release SHA-256",
-            );
+            cb(count);
             next = count + 128 * 1024 * 1024;
         }
     }
@@ -255,8 +297,8 @@ pub fn download(dest: &Path, cb: Progress<'_>, cancel: &AtomicBool) -> Result<()
         !dest.try_exists()?,
         "That ZIP already exists. Select it for installation or pick a new name."
     );
-    let partial = dest.with_extension("zip.iv6-1ae404ee.part");
-    let mut file = open_partial(&partial)?;
+    let partial = partial(dest);
+    let mut file = open_partial(&partial, TOTAL)?;
     let saved = file.metadata()?.len();
     ensure!(
         crate::game::free(parent) >= TOTAL - saved + 16 * 1024 * 1024,
@@ -267,34 +309,33 @@ pub fn download(dest: &Path, cb: Progress<'_>, cancel: &AtomicBool) -> Result<()
     cb((saved * 94 / TOTAL) as u32, "Connecting to GitHub");
     let mut base = 0;
     for (i, size) in SIZES.into_iter().enumerate() {
-        for attempt in 0..3 {
-            active(cancel)?;
-            let result = fetch(i, base, &mut file, &mut buf, cb, cancel);
-            active(cancel)?;
-            match result {
-                Ok(()) => break,
-                Err(e) if attempt == 2 => {
-                    return Err(e).context("Download paused. Pick the same ZIP name to resume.");
-                }
-                Err(_) => {
-                    cb(
-                        (file.metadata()?.len() * 94 / TOTAL) as u32,
-                        "Reconnecting to GitHub",
-                    );
-                    for _ in 0..(20 << attempt) {
-                        active(cancel)?;
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                }
-            }
-        }
+        let url = format!("{BASE}.{:03}", i + 1);
+        let at = std::cell::Cell::new(base);
+        let received = |n: u64| {
+            at.set(base + n);
+            cb(
+                ((base + n) * 94 / TOTAL) as u32,
+                &format!("Project IV6  ·  {:.2} / {:.2} GB", (base + n) as f64 / 1e9, TOTAL as f64 / 1e9),
+            )
+        };
+        patient(
+            cancel,
+            &|| cb((at.get() * 94 / TOTAL) as u32, "Reconnecting to GitHub"),
+            &mut || fetch(&url, base, size, &mut file, &mut buf, &received, cancel),
+        )?;
         base += size;
     }
     active(cancel)?;
     file.sync_all()?;
     ensure!(file.metadata()?.len() == TOTAL, "Download size mismatch.");
     file.rewind()?;
-    let valid = verify(&mut file, TOTAL, SHA, &mut buf, cb, cancel)?;
+    let checked = |count: u64| {
+        cb(
+            94 + (count * 5 / TOTAL) as u32,
+            "Checking the complete ZIP against the release SHA-256",
+        )
+    };
+    let valid = verify(&mut file, TOTAL, SHA, &mut buf, &checked, cancel)?;
     drop(file);
     active(cancel)?;
     if !valid {
@@ -308,7 +349,7 @@ pub fn download(dest: &Path, cb: Progress<'_>, cancel: &AtomicBool) -> Result<()
         bail!("The ZIP did not match the official release. The incomplete file was isolated. Please retry.");
     }
     finish(&partial, dest)?;
-    cb(100, "Project IV6 1.5 is ready");
+    cb(100, "Project IV6 1.6 is ready");
     Ok(())
 }
 
@@ -324,7 +365,7 @@ mod tests {
         fs::write(&dest, b"keep").unwrap();
         fs::write(&partial, b"unrelated").unwrap();
         assert!(download(&dest, &|_, _| {}, &AtomicBool::new(false)).is_err());
-        assert!(open_partial(&partial).is_err());
+        assert!(open_partial(&partial, TOTAL).is_err());
         assert!(finish(&partial, &dest).is_err());
         assert_eq!(fs::read(dest).unwrap(), b"keep");
         assert_eq!(fs::read(partial).unwrap(), b"unrelated");
@@ -334,9 +375,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("archive.part");
         fs::write(&part, b"PK\x03\x04abc").unwrap();
-        let mut f = open_partial(&part).unwrap();
+        let mut f = open_partial(&part, TOTAL).unwrap();
         assert_eq!(f.seek(SeekFrom::End(0)).unwrap(), 7);
-        assert!(open_partial(&part).is_err());
+        assert!(open_partial(&part, TOTAL).is_err());
     }
 
     #[test]
@@ -378,21 +419,21 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let digest = format!("{:x}", Sha256::digest(b"abcdef"));
         let mut buf = [0u8; 2];
-        assert!(verify(&b"abcdef"[..], 6, &digest, &mut buf, &|_, _| {}, &cancel).unwrap());
-        assert!(!verify(&b"abcdex"[..], 6, &digest, &mut buf, &|_, _| {}, &cancel).unwrap());
-        assert!(verify(&b"abc"[..], 6, &digest, &mut buf, &|_, _| {}, &cancel).is_err());
+        assert!(verify(&b"abcdef"[..], 6, &digest, &mut buf, &|_| {}, &cancel).unwrap());
+        assert!(!verify(&b"abcdex"[..], 6, &digest, &mut buf, &|_| {}, &cancel).unwrap());
+        assert!(verify(&b"abc"[..], 6, &digest, &mut buf, &|_| {}, &cancel).is_err());
         assert!(verify(
             &b"abcdef"[..],
             6,
             &digest,
             &mut buf,
-            &|_, _| {
+            &|_| {
                 cancel.store(true, Ordering::Relaxed);
             },
             &cancel
         )
         .is_err());
-        assert_eq!(TOTAL, 5_749_538_941);
+        assert_eq!(TOTAL, 5_834_546_154);
     }
 
     #[test]

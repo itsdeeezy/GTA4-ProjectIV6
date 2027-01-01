@@ -60,7 +60,25 @@ auto Get(const SeasonalType type)
     return registry[std::to_underlying(type)];
 }
 
-auto onGameProcessEvent() -> void
+// Timed events can be enabled independently of the IV6 winter switch.
+// Keep the default when IV6 is absent. Check at most once a second.
+static bool IV6CalendarSnowAllowed()
+{
+    static const auto path = GetExeModulePath() / L"VIWinter" / L"VIWinter.ini";
+    static ULONGLONG next = 0;
+    static bool enabled = true;
+    const auto now = GetTickCount64();
+    if (now >= next)
+    {
+        next = now + 1000;
+        enabled = GetPrivateProfileIntW(L"Winter", L"Enabled", 1, path.c_str()) != 0;
+    }
+    return enabled;
+}
+
+// The date test keeps its exact form in a function of its own: VIMinimap finds it by
+// its instructions and holds it back while the IV6 winter is on (winter/Theirs.h).
+__declspec(noinline) static void onCalendar()
 {
     const auto now = std::chrono::system_clock::now();
     const auto now_c = std::chrono::system_clock::to_time_t(now);
@@ -92,6 +110,24 @@ auto onGameProcessEvent() -> void
         SeasonalManager::Set(SeasonalType::None);
         Natives::PrintHelp((char*)"HalloweenEvent0");
     }
+}
+
+auto onGameProcessEvent() -> void
+{
+    if (!IV6CalendarSnowAllowed())
+    {
+        const auto now = std::time(nullptr);
+        const auto date = std::localtime(&now);
+        const int day = (date->tm_mon + 1) * 100 + date->tm_mday;
+
+        if (day >= 1230 || day <= 102)
+        {
+            if (currentEventType == SeasonalType::Snow)
+                SeasonalManager::Set(SeasonalType::None);
+            return;
+        }
+    }
+    onCalendar();
 }
 
 auto SeasonalManager::GetCurrent() -> const SeasonalType

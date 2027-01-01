@@ -1,5 +1,9 @@
 #![windows_subsystem = "windows"]
+mod backup;
+mod discord;
+mod fsr;
 mod game;
+mod rtx;
 mod package;
 mod settings;
 mod snow;
@@ -19,20 +23,66 @@ use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::windows::IconExtWindows,
-    window::{Icon, WindowBuilder},
+    window::{Icon, Theme, WindowBuilder},
 };
 use wry::WebViewBuilder;
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Config {
     root: PathBuf,
     archive: PathBuf,
+    #[serde(default)]
+    backups: PathBuf,
+    /// Set when the player does not want to appear on Discord.
+    #[serde(default)]
+    hide_discord: bool,
+}
+impl Config {
+    fn backup_folder(&self) -> PathBuf {
+        if self.backups.is_absolute() {
+            self.backups.clone()
+        } else {
+            backup::default_folder()
+        }
+    }
 }
 enum Msg {
     Input(String),
     Archive(Result<PathBuf>),
     Reply(Value),
     Finish(Result<()>),
+    Package(PathBuf),
+    Show,
 }
+const BACKGROUND: (u8, u8, u8, u8) = (12, 14, 22, 255);
+macro_rules! art {
+    ($($name:literal),* $(,)?) => {
+        &[$((concat!("/", $name), include_bytes!(concat!("../ui/", $name)))),*]
+    };
+}
+const ART: &[(&str, &[u8])] = art![
+    "liberty.webp",
+    "previews/classic.jpg",
+    "previews/driving.webp",
+    "previews/gtaphone.webp",
+    "previews/kcorner.jpg",
+    "previews/map.jpg",
+    "previews/options.jpg",
+    "previews/original.jpg",
+    "previews/stock.jpg",
+    "previews/touch.jpg",
+    "previews/vanilla.jpg",
+    "previews/wanted.jpg",
+    "previews/t-snow.webp",
+    "previews/t-full.webp",
+    "previews/t-dry.webp",
+    "previews/t-custom.webp",
+    "previews/t-radar0.webp",
+    "previews/t-radar1.webp",
+    "previews/t-hud0.webp",
+    "previews/t-hud1.webp",
+    "previews/t-modern0.webp",
+    "previews/t-modern1.webp",
+];
 type Proxy = EventLoopProxy<Msg>;
 fn send(p: &Proxy, v: Value) {
     let _ = p.send_event(Msg::Reply(v));
@@ -51,7 +101,52 @@ fn info(c: &Config) -> Value {
         None
     };
     let ok = ver.as_deref() == Some(game::REQUIRED) && game::complete(root);
-    json!({"config":c,"version":ver,"valid":ok,"steam":game::steam(root),"status":install::status(root),"saved":install::settings(root),"free":if root.is_absolute(){game::free(root)/1000000000}else{0},"archiveOk":c.archive.metadata().map(|m|m.len()==5749538941).unwrap_or(false)})
+    json!({"config":c,"version":ver,"valid":ok,"steam":game::steam(root),"rtx":rtx::info(root),"status":install::status(root),"saved":install::settings(root),"pack":install::pack(root),"current":updates::MOD,"free":if root.is_absolute(){game::free(root)/1000000000}else{0},"backups":backup::list(&c.backup_folder()),"backupFolder":c.backup_folder(),"discord":discord::available().then_some(!c.hide_discord),"archiveOk":c.archive.metadata().map(|m|m.len()==package::TOTAL).unwrap_or(false)})
+}
+/// Everything from an empty folder to a finished setup. The downloads come first and can be
+/// paused. Nothing in the game changes before they are complete and checked.
+fn setup(
+    c: &Config,
+    flags: plan::Flags,
+    copy: bool,
+    p: &Proxy,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let progress = |pct: u32, label: &str| send(p, json!({"pct":pct,"label":label}));
+    let root = &c.root;
+    anyhow::ensure!(
+        game::valid(root),
+        "Locate your own GTA IV Complete Edition 1.2.0.59 first."
+    );
+    game::stopped()?;
+    let wants_rtx = flags.get("renderer").is_some_and(|r| r == "rtx");
+    let mut archive = c.archive.clone();
+    if !archive.metadata().is_ok_and(|m| m.len() == package::TOTAL) {
+        archive = package::place(root)?;
+        package::download(&archive, &progress, cancel)?;
+        let _ = p.send_event(Msg::Package(archive.clone()));
+    }
+    if wants_rtx {
+        rtx::download(root, &progress, cancel)?;
+    }
+    send(p, json!({"pausable":false}));
+    game::stopped()?;
+    if copy {
+        let places = backup::Places::find()?;
+        if backup::anything(root, &places)? {
+            backup::create(root, &places, &c.backup_folder(), "", &progress)
+                .context("The backup did not finish, so nothing was changed.")?;
+        }
+    }
+    if install::status(root) != "empty" {
+        install::restore(root, &progress)?;
+    }
+    if wants_rtx {
+        rtx::install(root, &progress, &AtomicBool::new(false))?;
+    } else if rtx::ours(root) {
+        rtx::remove(root, &progress)?;
+    }
+    install::install(root, &archive, flags, &progress)
 }
 fn app() -> Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -66,7 +161,8 @@ fn app() -> Result<()> {
     if !cfg.root.is_absolute() || !cfg.root.join("GTAIV.exe").is_file() {
         cfg.root = game::discover().unwrap_or_default()
     }
-    if !cfg.archive.is_file() {
+    // A saved path can still lead to the ZIP of an earlier version.
+    if !cfg.archive.metadata().is_ok_and(|m| m.len() == package::TOTAL) {
         let mut dirs = vec![std::env::current_exe()?.parent().unwrap().to_owned()];
         if let Some(u) = std::env::var_os("USERPROFILE") {
             dirs.push(PathBuf::from(u).join("Downloads"))
@@ -79,7 +175,7 @@ fn app() -> Result<()> {
             .map(|e| e.path())
             .find(|p| {
                 p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-                    && p.metadata().is_ok_and(|m| m.len() == 5749538941)
+                    && p.metadata().is_ok_and(|m| m.len() == package::TOTAL)
             })
             .unwrap_or_default();
     }
@@ -91,6 +187,11 @@ fn app() -> Result<()> {
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1160., 755.))
         .with_min_inner_size(LogicalSize::new(800., 540.))
+        // Shown once the page is ready. The same dark colour behind the page keeps
+        // the edge from flashing while the window is resized.
+        .with_visible(false)
+        .with_theme(Some(Theme::Dark))
+        .with_background_color(BACKGROUND)
         .build(&el)?;
     let html = include_str!("../ui/index.html")
         .replace("/*THEME*/", include_str!("../ui/style.css"))
@@ -98,66 +199,29 @@ fn app() -> Result<()> {
     let mut context = wry::WebContext::new(Some(base.join("WebView")));
     let web = WebViewBuilder::new_with_web_context(&mut context)
         .with_custom_protocol("iv6".into(), move |_, req| {
-            let (mime, body): (&str, std::borrow::Cow<'static, [u8]>) = match req.uri().path() {
-                "/index.html" => (
+            let path = req.uri().path();
+            let (mime, body): (&str, std::borrow::Cow<'static, [u8]>) = if path == "/index.html" {
+                (
                     "text/html; charset=utf-8",
                     std::borrow::Cow::Owned(html.as_bytes().to_vec()),
-                ),
-                "/liberty.png" => (
-                    "image/png",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/liberty.png")),
-                ),
-                "/previews/classic.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/classic.jpg")),
-                ),
-                "/previews/driving.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/driving.jpg")),
-                ),
-                "/previews/gtaphone.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/gtaphone.jpg")),
-                ),
-                "/previews/kcorner.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/kcorner.jpg")),
-                ),
-                "/previews/map.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/map.jpg")),
-                ),
-                "/previews/options.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/options.jpg")),
-                ),
-                "/previews/original.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/original.jpg")),
-                ),
-                "/previews/stock.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/stock.jpg")),
-                ),
-                "/previews/touch.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/touch.jpg")),
-                ),
-                "/previews/vanilla.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/vanilla.jpg")),
-                ),
-                "/previews/wanted.jpg" => (
-                    "image/jpeg",
-                    std::borrow::Cow::Borrowed(include_bytes!("../ui/previews/wanted.jpg")),
-                ),
-                _ => ("text/plain", std::borrow::Cow::Borrowed(&[])),
+                )
+            } else if let Some((_, data)) = ART.iter().find(|(name, _)| *name == path) {
+                let mime = if path.ends_with(".webp") {
+                    "image/webp"
+                } else {
+                    "image/jpeg"
+                };
+                (mime, std::borrow::Cow::Borrowed(*data))
+            } else {
+                ("text/plain", std::borrow::Cow::Borrowed(&[]))
             };
             wry::http::Response::builder()
                 .header("Content-Type", mime)
+                .header("Cache-Control", "no-cache")
                 .body(body)
                 .unwrap()
         })
+        .with_background_color(BACKGROUND)
         .with_url("iv6://localhost/index.html")
         .with_navigation_handler(|url| {
             matches!(
@@ -169,7 +233,17 @@ fn app() -> Result<()> {
             let _ = handler.send_event(Msg::Input(r.into_body()));
         })
         .build(&window)?;
+    // Never leave the window hidden if the page is slow or a WebView2 fault stops it.
+    let fallback = proxy.clone();
+    thread::spawn(move || {
+        thread::sleep(std::time::Duration::from_secs(3));
+        let _ = fallback.send_event(Msg::Show);
+    });
+    let status = discord::Status::default();
+    status.hidden.store(cfg.hide_discord, Ordering::Relaxed);
+    discord::start(status.clone());
     let mut busy = false;
+    let mut fresh: Option<String> = None;
     let mut cancel: Option<Arc<AtomicBool>> = None;
     let mut dispatch = move |e: Event<'_, Msg>, flow: &mut ControlFlow| {
         *flow = ControlFlow::Wait;
@@ -183,18 +257,28 @@ fn app() -> Result<()> {
                     *flow = ControlFlow::Exit
                 }
             }
+            Event::UserEvent(Msg::Show) => window.set_visible(true),
             Event::UserEvent(Msg::Reply(v)) => {
                 if v.get("download").is_some() || v.get("error").is_some() {
                     busy = false;
+                }
+                if let Some(path) = v["download"].as_str() {
+                    fresh = Some(path.to_owned());
                 }
                 let _ = web.evaluate_script(&format!("receive({v})"));
             }
             Event::UserEvent(Msg::Finish(result)) => {
                 busy = false;
+                cancel = None;
+                status.installing.store(false, Ordering::Relaxed);
                 send(
                     &proxy,
                     json!({"done":result.is_ok(),"error":result.err().map(|e|format!("{e:#}")),"state":info(&cfg)}),
                 );
+            }
+            Event::UserEvent(Msg::Package(path)) => {
+                cfg.archive = path;
+                let _ = fs::write(&file, serde_json::to_vec(&cfg).unwrap());
             }
             Event::UserEvent(Msg::Archive(result)) => {
                 cancel = None;
@@ -232,6 +316,7 @@ fn app() -> Result<()> {
                             );
                             check(proxy.clone())
                         }
+                        "shown" => window.set_visible(true),
                         "check" => check(proxy.clone()),
                         "download" => {
                             busy = true;
@@ -241,7 +326,7 @@ fn app() -> Result<()> {
                                 Err(e) => send(&p, json!({"error":format!("{e:#}")})),
                             });
                         }
-                        "game" | "zip" | "rescan" | "refresh" => {
+                        "game" | "zip" | "rescan" | "refresh" | "backup-folder" => {
                             if action == "game" {
                                 if let Some(path) = rfd::FileDialog::new()
                                     .set_parent(&window)
@@ -254,10 +339,19 @@ fn app() -> Result<()> {
                             if action == "zip" {
                                 if let Some(path) = rfd::FileDialog::new()
                                     .set_parent(&window)
-                                    .add_filter("Project IV6 1.5 ZIP", &["zip"])
+                                    .add_filter("Project IV6 1.6 ZIP", &["zip"])
                                     .pick_file()
                                 {
                                     cfg.archive = path
+                                }
+                            }
+                            if action == "backup-folder" {
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_parent(&window)
+                                    .set_title("Choose where backups are kept")
+                                    .pick_folder()
+                                {
+                                    cfg.backups = path
                                 }
                             }
                             if action == "rescan" {
@@ -272,22 +366,48 @@ fn app() -> Result<()> {
                             }
                             send(&proxy, json!({"state":info(&cfg)}));
                         }
+                        "backup-open" => {
+                            let folder = cfg.backup_folder();
+                            fs::create_dir_all(&folder)?;
+                            game::open(&folder.to_string_lossy())?
+                        }
+                        "backup" | "backup-restore" => {
+                            let p = proxy.clone();
+                            let c = cfg.clone();
+                            let text = |key: &str| v[key].as_str().unwrap_or("").to_owned();
+                            let (name, part) = (text("name"), text("part"));
+                            let again = action == "backup-restore";
+                            busy = true;
+                            thread::spawn(move || {
+                                let progress = |pct: u32, label: &str| {
+                                    send(&p, json!({"pct":pct,"label":label}))
+                                };
+                                let folder = c.backup_folder();
+                                let res = backup::Places::find().and_then(|places| {
+                                    if again {
+                                        backup::restore(
+                                            &c.root, &places, &folder, &name, &part, &progress,
+                                        )
+                                    } else {
+                                        backup::create(&c.root, &places, &folder, "", &progress)
+                                            .map(|_| ())
+                                    }
+                                });
+                                let _ = p.send_event(Msg::Finish(res));
+                            });
+                        }
                         "play" => game::play(&cfg.root)?,
                         "repair" => {
                             game::repair(&cfg.root)?;
                             send(&proxy, json!({"repairStarted":true}));
                         }
-                        "package" | "quickzip" => {
-                            let dest = if action == "quickzip" {
-                                Some(std::env::current_exe()?.with_file_name("Project IV6 1.5.zip"))
-                            } else {
-                                rfd::FileDialog::new()
-                                    .set_parent(&window)
-                                    .set_title("Save the Project IV6 package")
-                                    .add_filter("ZIP", &["zip"])
-                                    .set_file_name("Project IV6 1.5.zip")
-                                    .save_file()
-                            };
+                        "package" => {
+                            let dest = rfd::FileDialog::new()
+                                .set_parent(&window)
+                                .set_title("Save the Project IV6 package")
+                                .add_filter("ZIP", &["zip"])
+                                .set_file_name(package::NAME)
+                                .save_file();
                             if let Some(dest) = dest {
                                 busy = true;
                                 let stop = Arc::new(AtomicBool::new(false));
@@ -307,11 +427,20 @@ fn app() -> Result<()> {
                         "options" => send(&proxy, json!({"options":settings::list(&cfg.root)?})),
                         "toggle" => {
                             let id = v["id"].as_str().context("Choose a setting")?;
-                            let on = v["on"].as_bool().context("Invalid value")?;
-                            settings::set(&cfg.root, id, on)?;
-                            send(&proxy, json!({"changed":id,"on":on}));
+                            let value = match &v["on"] {
+                                serde_json::Value::Bool(on) => *on as u8,
+                                n => n.as_u64().and_then(|n| n.try_into().ok()).context("Invalid value")?,
+                            };
+                            settings::set(&cfg.root, id, value)?;
+                            send(&proxy, json!({"changed":id,"value":value}));
                         }
 
+                        "presence" => {
+                            cfg.hide_discord = v["on"] != true;
+                            status.hidden.store(cfg.hide_discord, Ordering::Relaxed);
+                            fs::write(&file, serde_json::to_vec(&cfg)?)?;
+                            send(&proxy, json!({"state":info(&cfg)}));
+                        }
                         "discord" => game::open("https://discord.gg/k7EHzCDRvQ")?,
                         "github" => game::open("https://github.com/itsdeeezy/GTA4-ProjectIV6")?,
                         "releases" => game::open(
@@ -323,23 +452,45 @@ fn app() -> Result<()> {
                         "rtx" => {
                             game::open("https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0")?
                         }
-                        "install" | "restore" => {
+                        "install" => {
                             let flags: plan::Flags = serde_json::from_value(v["flags"].clone())?;
                             let p = proxy.clone();
                             let c = cfg.clone();
-                            let remove = action == "restore";
+                            let copy = v["backup"] == true;
+                            let stop = Arc::new(AtomicBool::new(false));
+                            cancel = Some(stop.clone());
+                            busy = true;
+                            status.installing.store(true, Ordering::Relaxed);
+                            thread::spawn(move || {
+                                let res = setup(&c, flags, copy, &p, &stop);
+                                let _ = p.send_event(Msg::Finish(res));
+                            });
+                        }
+                        "restore" | "rtx-install" | "rtx-remove" => {
+                            let p = proxy.clone();
+                            let c = cfg.clone();
+                            let what = action.to_owned();
+                            let stop = Arc::new(AtomicBool::new(false));
+                            cancel = (what == "rtx-install").then(|| stop.clone());
                             busy = true;
                             thread::spawn(move || {
                                 let progress = |pct: u32, label: &str| {
                                     send(&p, json!({"pct":pct,"label":label}))
                                 };
-                                let res = if remove {
-                                    install::restore(&c.root, &progress)
-                                } else {
-                                    install::install(&c.root, &c.archive, flags, &progress)
+                                let res = match what.as_str() {
+                                    "restore" => install::restore(&c.root, &progress),
+                                    "rtx-remove" => rtx::remove(&c.root, &progress),
+                                    _ => rtx::install(&c.root, &progress, &stop),
                                 };
                                 let _ = p.send_event(Msg::Finish(res));
                             });
+                        }
+                        "relaunch" => {
+                            // Only the file the updater has just downloaded and verified.
+                            if let Some(path) = &fresh {
+                                std::process::Command::new(path).spawn()?;
+                                *flow = ControlFlow::Exit;
+                            }
                         }
                         _ => {}
                     }

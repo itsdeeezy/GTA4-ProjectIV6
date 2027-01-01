@@ -13,6 +13,6 @@ static void look(IDirect3DDevice9* d){
   if(t)t->Release();if(m)m->Release();b->Release();}
  if(dot<0&&dot>-1.5f)return;      // others use the same weights: only the one that reads the picture of one dot grades
  last=GetTickCount();float c[14][4]={};d->GetPixelShaderConstantF(72,c[0],14);std::string o;char q[80];for(int i=0;i<14;i++){sprintf_s(q," c%d %.3g %.3g %.3g %.3g",72+i,c[i][0],c[i][1],c[i][2],c[i][3]);o+=q;}
- Log("tone: hour %.2f mark %.0f white %.2f mean %.3f%s",g_rwHour,T_mark,Daylight::white.load(),dot,o.c_str());
+ Log("tone: hour %.2f mark %.0f white %.2f mean %.3f%s",g_rwHour.load(),T_mark,Daylight::white.load(),dot,o.c_str());
 }
 }

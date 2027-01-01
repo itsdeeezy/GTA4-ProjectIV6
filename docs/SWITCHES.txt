@@ -1,4 +1,4 @@
-PROJECT IV6 1.5 - EVERY WINTER SWITCH
+PROJECT IV6 1.6 - EVERY WINTER SWITCH
 
 In the game: hold V (pad: hold Back), OPTIONS, page "Winter and Christmas". "Everything off" stops the whole winter.
 Snow on the streets, bare trees, the rink and the adverts go at the next start. Only GeneralHeap stays: write 100 for the size GTA IV has.
@@ -174,7 +174,7 @@ Decorations: shown by day up to, in metres                         DecorDay     
 
 * RTX: cars and people always use at least 2, the city stays as in the game.
 
-Finer people, hair and rooms behind windows are not in 1.5. Leave their lines in the file as they are.
+Finer people, hair and rooms behind windows are not in 1.6. Leave their lines in the file as they are.
 
 The bank page on the phone, day and night (scripts\iFruitOS.ini): FogNightWhite=195 is how bright its white is, 80 to 230 (0 = not measured).
 FogNightGain=158 is the brightness the phone starts from on winter nights. The game reads both again while you play.

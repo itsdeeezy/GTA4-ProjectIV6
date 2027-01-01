@@ -551,6 +551,22 @@ static bool shader(IDirect3DDevice9* d,pD3DCompile cc,const char* s,IDirect3DVer
  if(e)e->Release();auto b=(const DWORD*)c->GetBufferPointer();hr=v?d->CreateVertexShader(b,v):d->CreatePixelShader(b,p);c->Release();return SUCCEEDED(hr);
 }
 static IDirect3DPixelShader9 *psky=nullptr,*psoft=nullptr;
+static bool primeTarget(IDirect3DDevice9* d,IDirect3DTexture9* texture){
+ IDirect3DSurface9* surface=nullptr;
+ if(!texture||FAILED(texture->GetSurfaceLevel(0,&surface))||!surface)return false;
+ const HRESULT hr=d->ColorFill(surface,nullptr,D3DCOLOR_XRGB(90,95,100));
+ surface->Release();
+ return SUCCEEDED(hr);
+}
+static bool lockSeeds(Seed*& v,unsigned short*& t){
+ if(!vb||!ib||FAILED(vb->Lock(0,0,(void**)&v,0)))return false;
+ if(v&&SUCCEEDED(ib->Lock(0,0,(void**)&t,0))){
+  if(t)return true;
+  ib->Unlock();
+ }
+ vb->Unlock();
+ return false;
+}
 static bool prepare(IDirect3DDevice9* d){
  if(failed)return false;
  if(!pflake){
@@ -561,17 +577,16 @@ static bool prepare(IDirect3DDevice9* d){
   static const D3DVERTEXELEMENT9 el[]={{0,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_POSITION,0},{0,16,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,0},D3DDECL_END()};
   const int N=8192;Seed* v=nullptr;unsigned short* t=nullptr;
   if(FAILED(d->CreateVertexDeclaration(el,&decl))||FAILED(Raw::of(d)->CreateVertexBuffer(N*4*sizeof(Seed),D3DUSAGE_WRITEONLY,0,D3DPOOL_MANAGED,&vb,nullptr))||
-     FAILED(Raw::of(d)->CreateIndexBuffer(N*12,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_MANAGED,&ib,nullptr))||FAILED(vb->Lock(0,0,(void**)&v,0))||FAILED(ib->Lock(0,0,(void**)&t,0)))return false;
+     FAILED(Raw::of(d)->CreateIndexBuffer(N*12,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_MANAGED,&ib,nullptr))||!lockSeeds(v,t))return false;
   static const float cx[]={-1,1,1,-1},cy[]={-1,-1,1,1};
   for(UINT i=0;i<UINT(N);i++){float s[6];for(UINT k=0;k<6;k++)s[k]=hashf(i*7+k);
    for(int c=0;c<4;c++)v[i*4+c]={{s[0],s[1],s[2],s[3]},{cx[c],cy[c],s[4],s[5]}};
    const unsigned short q=(unsigned short)(i*4);for(int c:{0,1,2,0,2,3})*t++=(unsigned short)(q+c);}
-  vb->Unlock();ib->Unlock();failed=false;Log("winter storm ready");
+  const HRESULT vu=vb->Unlock(),iu=ib->Unlock();if(FAILED(vu)||FAILED(iu))return false;failed=false;Log("winter storm ready");
  }
  static const UINT size[10][2]={{480,270},{120,68},{120,68},{1,1},{60,34},{60,34},{240,135},{240,135},{960,540},{1,1}};
  for(int i=0;i<10;i++)if(!rt[i]){
-  if(FAILED(Raw::of(d)->CreateTexture(size[i][0],size[i][1],1,D3DUSAGE_RENDERTARGET,i==3||i==9?D3DFMT_A16B16G16R16F:D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&rt[i],nullptr))){Log("winter storm target %d refused",i);failed=true;return false;}
-  if(i==3||i==9){IDirect3DSurface9* s=nullptr;rt[i]->GetSurfaceLevel(0,&s);d->ColorFill(s,nullptr,D3DCOLOR_XRGB(90,95,100));s->Release();}
+  if(FAILED(Raw::of(d)->CreateTexture(size[i][0],size[i][1],1,D3DUSAGE_RENDERTARGET,i==3||i==9?D3DFMT_A16B16G16R16F:D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&rt[i],nullptr))||!rt[i]||((i==3||i==9)&&!primeTarget(d,rt[i]))){Log("winter storm target %d refused",i);failed=true;return false;}
  }
  if(!lidTex)Raw::of(d)->CreateTexture(Shelter::N,Shelter::N,1,D3DUSAGE_DYNAMIC,D3DFMT_G32R32F,D3DPOOL_DEFAULT,&lidTex,nullptr);
  return true;
@@ -753,7 +768,12 @@ static remixapi_MeshHandle sendQuads(const remixapi_HardcodedVertex* v,size_t n,
 }
 static remixapi_MeshHandle rayMesh(const std::vector<Vtx>& b,remixapi_MaterialHandle mat,uint64_t id){     // b: 4 corners per quad
  if(b.empty())return nullptr;static Soup desk;desk.n=0;{Lap lap1(UPLOAD);auto* o=desk.more(b.size());for(auto& q:b){memcpy(o->position,&q.p,12);o->texcoord[0]=q.u;o->texcoord[1]=q.v;o->color=q.c;o++;}}
- const auto h=sendQuads(desk.v.data(),desk.n,quadList(b.size()/4),mat,id);if(desk.v.size()>40000)std::vector<remixapi_HardcodedVertex>().swap(desk.v);return h;
+ const auto h=sendQuads(desk.v.data(),desk.n,quadList(b.size()/4),mat,id);// Keep the storm's upload buffer warm across frames, bounded on 32-bit hosts.
+ static DWORD lastHeavy=0;
+ if(desk.n>40000)lastHeavy=GetTickCount();
+ if(desk.v.capacity()>4194304/sizeof(remixapi_HardcodedVertex)||
+    (desk.v.size()>40000&&GetTickCount()-lastHeavy>2000))std::vector<remixapi_HardcodedVertex>().swap(desk.v);
+ return h;
 }
 static int drawn=0;
 static void show(remixapi_MeshHandle h,P at,float emit){

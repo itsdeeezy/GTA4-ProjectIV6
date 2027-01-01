@@ -182,6 +182,30 @@
       "page": "graphics", "control": [ "cycler", "dropdown" ]
     },
     {
+      "id": "UPSCALING.FSR", "type": "choice", "default": 0,
+      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "@fsr.native" }, { "value": 2, "label": "@fsr.quality" }, { "value": 3, "label": "@fsr.balanced" }, { "value": 4, "label": "@fsr.performance" } ],
+      "label": "@UPSCALING.FSR", "description": "@UPSCALING.FSR.description",
+      "page": "graphics", "control": [ "cycler", "dropdown" ]
+    },
+    {
+      "id": "UPSCALING.FrameGeneration", "type": "choice", "default": 0,
+      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "2x" } ],
+      "label": "@UPSCALING.FrameGeneration", "description": "@UPSCALING.FrameGeneration.description",
+      "page": "graphics", "control": [ "cycler", "dropdown" ]
+    },
+    {
+      "id": "UPSCALING.Upscaler", "type": "choice", "default": 0,
+      "choices": [ { "value": 0, "label": "@upscaler.fsr" }, { "value": 1, "label": "@upscaler.dlss" } ],
+      "label": "@UPSCALING.Upscaler", "description": "@UPSCALING.Upscaler.description",
+      "page": "graphics", "control": [ "cycler", "dropdown" ]
+    },
+    {
+      "id": "UPSCALING.RayTracing", "type": "choice", "default": 0,
+      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "@rays.shadows" }, { "value": 2, "label": "@rays.full" } ],
+      "label": "@UPSCALING.RayTracing", "description": "@UPSCALING.RayTracing.description",
+      "page": "graphics", "control": [ "cycler", "dropdown" ]
+    },
+    {
       "id": "MISC.Antialiasing", "type": "choice", "default": 2,
       "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "FXAA" }, { "value": 2, "label": "SMAA" }, { "value": 3, "label": "TAA" }, { "value": 4, "label": "DLAA" }, { "value": 5, "label": "FSR" } ],
       "label": "@Antialiasing", "description": "@MISC.Antialiasing.description",

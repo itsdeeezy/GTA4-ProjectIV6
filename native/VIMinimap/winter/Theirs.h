@@ -10,7 +10,7 @@ namespace Theirs {
 static BYTE *january=nullptr,*december=nullptr,*event_=nullptr;static void(__cdecl* toggle)()=nullptr;static bool looked=false,held=false,taken=false;static DWORD since=0;static volatile LONG turn=0;
 static bool asked(){
  if(Options::suppress>=0)return Options::suppress!=0;
- static int is=-1;if(is<0){const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";char gone[8];is=!GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)&&GetPrivateProfileIntA("Winter","Enabled",0,ini.c_str())==1&&GetPrivateProfileIntA("Winter","OnlyOurSnow",1,ini.c_str())!=0;}
+ static int is=-1;if(is<0){const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";char gone[8];is=!GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)&&WinterAtStart(ini.c_str(),0)==1&&GetPrivateProfileIntA("Winter","OnlyOurSnow",1,ini.c_str())!=0;}
  return is==1;}
 static void look(){
  looked=true;typedef BOOL(WINAPI* Mods)(HANDLE,HMODULE*,DWORD,DWORD*);const auto list=(Mods)GetProcAddress(GetModuleHandleA("kernel32.dll"),"K32EnumProcessModules");static HMODULE m[1024];DWORD n=0;if(!list||!list(GetCurrentProcess(),m,sizeof m,&n))return;

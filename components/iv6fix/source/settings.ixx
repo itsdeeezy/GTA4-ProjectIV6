@@ -10,6 +10,7 @@ module;
 #include <stdexcept>
 #include <asi_settings/asi_settings.hpp>
 #include <upscaler/graphics_api.h>
+#include "iv6/fsr.h"
 
 export module settings;
 
@@ -2507,6 +2508,21 @@ public:
         for (auto& [name, id] : arr)
             RegisterPreference(name, id);
 
+        // AMD FSR of the 64-bit renderer: the two rows of the Graphics page (source/iv6/fsr.h)
+        if (IV6Fsr::Present())
+        {
+            FollowFsr();
+            RegisterPreference("PREF_IV6_FSR", IV6Fsr::Mode, [](int32_t value)
+            {
+                IV6Fsr::mode = value;
+                IV6Fsr::Write(L"FSRMode", 4, value);
+                SettingsPlugin().Refresh("MISC.Antialiasing");
+            });
+            RegisterPreference("PREF_IV6_FRAMEGEN", IV6Fsr::Generation, [](int32_t value) { IV6Fsr::Write(L"FSRFrameGeneration", 1, value); });
+            RegisterPreference("PREF_IV6_UPSCALER", IV6Fsr::Upscaler, [](int32_t value) { IV6Fsr::Write(L"Upscaler", 1, value); });
+            RegisterPreference("PREF_IV6_RAYS", IV6Fsr::Rays, [](int32_t value) { IV6Fsr::Write(L"RayTracing", 2, value); });
+        }
+
         // The graphics API is MAIN.GraphicsAPI, applied by the plugin at its init (graphicsapi.ixx,
         // source/upscaler/graphics_api.h; no d3d9.dll proxy, no d3d9.cfg). Vulkan needs DXVK as vulkan.dll next to the exe (the
         // build FusionFixHub installs or the player's own), DirectX 12 Fusion Fix's own D3D9On12 driver next to the exe (FusionFixHub
@@ -2527,6 +2543,17 @@ public:
     // a row (HDR), other plugins on the Plugins page of Game. Every list fits the menu at Fusion Fix's font size
     // (PageRows). Rows name the settings of the description (settings/GTAIV.EFLC.FusionFix.json), which give their
     // texts and values.
+    // What VIWinter.ini says counts
+    static void FollowFsr()
+    {
+        if (!IV6Fsr::Changed())
+            return;
+        IV6Fsr::mode = IV6Fsr::Read(L"FSRMode", 4);
+        for (auto& [id, value] : { std::pair{ IV6Fsr::Mode, IV6Fsr::mode.load() }, std::pair{ IV6Fsr::Generation, IV6Fsr::Read(L"FSRFrameGeneration", 1) }, std::pair{ IV6Fsr::Upscaler, IV6Fsr::Read(L"Upscaler", 1) }, std::pair{ IV6Fsr::Rays, IV6Fsr::Read(L"RayTracing", 2) } })
+            if (SettingsPlugin().Int(id) != value)
+                SettingsPlugin().Set(id, std::to_string(value));
+    }
+
     void RegisterMenuRows()
     {
         constexpr uint8_t NotTLAD = 1 | 4;
@@ -2630,6 +2657,13 @@ public:
             RemoveOption(screen, "MO_DOF", "PREF_DOF");
             AddSetting(screen, "FRAMELIMIT.FpsLimitPreset", "MO_ANALYZER");
             AddSetting(screen, "MAIN.GraphicsAPI", "MO_ANALYZER");
+            if (IV6Fsr::Present())
+            {
+                AddSetting(screen, IV6Fsr::Mode, "MO_ANALYZER");
+                AddSetting(screen, IV6Fsr::Upscaler, "MO_ANALYZER");
+                AddSetting(screen, IV6Fsr::Generation, "MO_ANALYZER");
+                AddSetting(screen, IV6Fsr::Rays, "MO_ANALYZER");
+            }
             auto advanced = AddPage(screen, "@ff.page.advanced", "MO_ANALYZER", true);
             AddSetting(advanced, "MAIN.Definition");
             AddSetting(advanced, "MISC.Antialiasing");
@@ -4049,7 +4083,8 @@ private:
                 for (auto& choice : setting.choices)
                     if (auto value = asi_settings::detail::JsonToText(choice.value); !MenuPlugin::IsUsable(usable, value))
                         missing += (missing.empty() ? "" : ", ") + ValueText(*row.plugin, setting, value);
-                if (!missing.empty())
+                // FSR of the 64-bit renderer has rows of its own, and smooths the edges by itself
+                if (!missing.empty() && !(row.plugin == &ownPlugin && setting.id == "MISC.Antialiasing" && IV6Fsr::Present()))
                 {
                     auto note = FormatText("@ff.note.unavailable", missing);
                     if (row.plugin == &ownPlugin && setting.id == "MISC.Antialiasing")
@@ -4393,6 +4428,8 @@ public:
         }
         for (auto preference : changes)
             ApplyChange(preference);
+        if (IV6Fsr::Present())
+            FollowFsr();
         // The menu isn't processed while the warning screen is shown
         if (swallowFrames > 0)
             --swallowFrames;

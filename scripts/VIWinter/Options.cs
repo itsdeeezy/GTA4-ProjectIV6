@@ -23,7 +23,7 @@ public partial class VIWinter {
         object signal=AppDomain.CurrentDomain.GetData("VI.WinterChanged");
         if(signal==lastSignal && unchecked(now-nextPoll)<0 && nextPoll!=0)return;
         nextPoll=unchecked(now+1000);
-        if(signal!=lastSignal||(!less||!Disk.Same(winterIni,loadedIni))&&File.GetLastWriteTimeUtc(winterIni)!=loadedIni)LoadOptions(true);
+        if(signal!=lastSignal||(!less||!Disk.Same(winterIni,loadedIni))&&File.GetLastWriteTimeUtc(winterIni)!=loadedIni||Year())LoadOptions(true);
         lastSignal=signal;
     }
     void LoadOptions(bool running){
@@ -45,7 +45,7 @@ public partial class VIWinter {
             cfg.Clear();foreach(var pair in fresh)cfg[pair.Key]=pair.Value;
             rest=Setting("ScriptRest","2")!="0";less=rest&&Setting("ScriptRest","2")!="1";
             bool plugin=File.Exists("VIMinimap.asi");
-            bool enable=plugin&&File.Exists(@"VIWinter\ground.bin")&&Setting("Enabled","0")=="1"&&Environment.GetEnvironmentVariable("IV6_WINTER_OFF")==null;
+            bool enable=plugin&&File.Exists(@"VIWinter\ground.bin")&&Setting("Enabled","0")=="1"&&yearSnow&&Environment.GetEnvironmentVariable("IV6_WINTER_OFF")==null;
             // Never pass a tune file or a command. Only numeric [Winter] settings cross the boundary.
             var numbers=new StringBuilder();
             foreach(var pair in cfg){
@@ -60,9 +60,8 @@ public partial class VIWinter {
             deform=PeopleOption("Displacement");carSnow=PeopleOption("CarSnow");treeShed=PeopleOption("TreeShed");
             wipers=PeopleOption("Wipers");glassFrost=PeopleOption("WindowFrost");carGrime=PeopleOption("CarGrime");
             propPhysics=PeopleOption("PropPhysics");tyreSpray=PeopleOption("TyreSpray");stepKick=PeopleOption("StepKick");
-            startDepth=Slider("DepthCm",13,0,30)*.01f;
+            Depths();
             if(!was||oldDepth!=startDepth){activeDepth=startDepth;looseSnow=-1;}
-            maxDepth=Math.Max(startDepth,Slider("MaxDepthCm",26,0,40)*.01f);
             if(!was||oldGather!=Slider("Accumulation",1,0,10))gather=Slider("Accumulation",1,0,10);
             baseRho=Slider("Density",110,55,350);storm=Slider("Snowfall",1,0,1.6f);
             int mode=(int)Slider("Blizzard",1,0,2);
@@ -75,7 +74,7 @@ public partial class VIWinter {
             treeLights=PeopleOption("PlazaTree")&&PeopleOption("TreeLights");
             if(running&&was){
                 // A despawned ped or a missing optional module must not prevent the other restores.
-                if(!enable&&forceCloud)RestoreOption(delegate{Function.Call("RELEASE_WEATHER");forceCloud=false;});
+                if(forceCloud && (!enable || sky<=0))RestoreOption(EndWinterWeather);
                 if(!enable)RestoreOption(delegate{Drive(null,0,false);});
                 if(oldLife||!enable){RestoreOption(LifeEnd);RestoreOption(delegate{PropsGone(true);});lifeRead=false;}
                 if(oldHabits||!enable)RestoreOption(HabitsEnd);

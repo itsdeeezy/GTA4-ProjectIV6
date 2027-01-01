@@ -2,25 +2,27 @@
 
 [![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ)
 
-**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.5.0/IV6-Launcher-1.0.3.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
+**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.6.0/IV6-Launcher-1.0.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.6.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.6.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
 
-Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.5 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
+Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.6 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
 
 The HUD is a modified version of [GTA VI-Inspired HUD by Geckomacabre](https://github.com/Geckomacabre/GTA-VI-Inspired-HUD), rewritten for GTA IV with a new minimap and pause map. VI Drive Cam, heat patrols and notice cards also draw on the original mod. [HUD license](docs/LICENSE_GTA-VI-Inspired-HUD.txt)
 
 ![Project IV6 Windows launcher](docs/launcher.png)
 
-## Install Project IV6 1.5
+## Install Project IV6 1.6
 
-You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or Rockstar, 64-bit Windows 10 or 11, WebView2 Runtime and about 8 GB free on the game drive in addition to the 5.75 GB download. The launcher and mod download do not include GTA IV.
+You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or Rockstar, 64-bit Windows 10 or 11, WebView2 Runtime and about 8 GB free on the game drive in addition to the 5.8 GB download. The launcher and mod download do not include GTA IV.
 
 1. **Download just the launcher EXE above.** It fetches the full mod from GitHub for you. The source archives are for developers.
-2. **Prepare your game.** Close GTA IV. Back up your saves and the entire `scripts` folder, including bank and garage data. Also back up the [virtual settings folder](#mod-settings) if present. Remove or disable older IV6 installations and standalone versions of its modules. Leave save slots 10–12 free if you use Character Switch.
-3. **Open the launcher.** Check the detected game folder or select the one containing `GTAIV.exe`. Choose your features, then select **Review setup → Save beside launcher**. Use **Save as…** for another drive. You can also download IV6 from Game setup. The launcher joins the three parts and verifies the complete ZIP. To pause and resume, leave the partial download in place and choose the same ZIP name in the same folder when you restart the download. If you already have the original full 1.5 ZIP, select it to skip the download.
-4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Choose **Snow Only** to keep the original GTA IV interface and phone with snow, weather and footprints. Pick **Custom** to compare pause menus, radar, phone models and camera views. Use the magnifier to enlarge a screenshot. The launcher uses the feature rules from the 1.5 FOMOD installer.
-5. **Install and play.** Hold **V** on the keyboard or **Back** on a controller to open the in-game menu. Visit **Options → Winter and Christmas** to adjust snow and decorations.
+2. **Prepare your game.** Close GTA IV. The launcher can [back up](#backups) your saves, scripts and mod settings for you. Remove or disable older IV6 installations and standalone versions of its modules. Leave save slots 10–12 free if you use Character Switch.
+3. **Open the launcher.** Check the detected game folder or select the one containing `GTAIV.exe`. Choose your features, then select **Review setup → Save beside launcher**. Use **Save as…** for another drive. You can also download IV6 from Game setup. The launcher joins the three parts and verifies the complete ZIP. To pause and resume, leave the partial download in place and choose the same ZIP name in the same folder when you restart the download. If you already have the original full 1.6 ZIP, select it to skip the download.
+4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Choose **No Snow** for everything except the snow, so Liberty City keeps its GTA IV look. Choose **Snow Only** to keep the original GTA IV interface and phone with snow, weather and footprints. Pick **Custom** to compare pause menus, radar, phone models and camera views. Use the magnifier to enlarge a screenshot. The launcher uses the feature rules from the 1.6 FOMOD installer.
+5. **Install and play.** Leave **Back up my saves and mods first** on. Hold **V** on the keyboard or **Back** on a controller to open the in-game menu. Visit **Options → Winter and Christmas** to adjust snow and decorations.
 
-**Snow Only** skips optional cars, phone apps and gameplay modules. It turns off holiday decorations, ice hazards and cold effects. All presets use the same download. Shared IV6 components, the options menu and manual snowball throws (Shift+G) remain available. To switch an existing launcher installation to Snow Only, restore it in **Help & repair**, then choose **Features → Snow Only**.
+**Snow Only** runs without the IV6 minimap script. In a Recommended or Custom installation, the minimap and winter have independent switches in **Mod settings**. The native graphics plugin still has its original filename, `VIMinimap.asi`, because other modules use it too. Keep it installed.
+
+**Snow Only** skips optional cars, phone apps and gameplay modules. It turns off holiday decorations, ice hazards and cold effects. All presets use the same download, and No Snow installs the snow files too, so you can switch winter on later in **Mod settings**. Shared IV6 components, the options menu and manual snowball throws (Shift+G) remain available. To switch an existing launcher installation to Snow Only, restore it in **Help & repair**, then choose **Features → Snow Only**.
 
 <details>
 <summary>Compare menus and phones in the launcher</summary>
@@ -35,49 +37,93 @@ Need help? Use **Help & repair → [Get help on Discord](https://discord.gg/k7EH
 | Graphics | What to prepare |
 | --- | --- |
 | Standard | A Vulkan 1.3 GPU and current drivers. IV6 includes its own FusionFix variant and script hooks. If you have a `d3d9.dll` beside `GTAIV.exe`, back it up and move it out of the game folder first. |
-| RTX Remix | An NVIDIA RTX GPU, driver 616.92 or newer and [gta4-rtx 1.8.0](https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0) installed first. Keep its FusionFix. Back up `d3d9.dll` and `.trex` before installing IV6. See the [RTX instructions](docs/INSTALL.txt) for memory requirements and setup. |
+| RTX Remix | An NVIDIA RTX GPU and driver 616.92 or newer. The launcher can download and install [gta4-rtx 1.8.0 by xoxor4d](https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0) for you, straight from its official GitHub page (3.5 GB). You can also install it yourself first. Keep its FusionFix. See the [RTX instructions](docs/INSTALL.txt) for memory requirements. |
 
 <details>
 <summary>Manual download and verification</summary>
 
-If you prefer to assemble the ZIP yourself, download all three parts from the [1.5 package files](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0) into one folder. Keep their original names. Open Command Prompt (`cmd.exe`) in that folder and run this once with enough space for a second copy.
+If you prefer to assemble the ZIP yourself, download all three parts from the [1.6 package files](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.6.0) into one folder. Keep their original names. Open Command Prompt (`cmd.exe`) in that folder and run this once with enough space for a second copy.
 
 ```bat
-copy /b IV6-1.5.zip.001+IV6-1.5.zip.002+IV6-1.5.zip.003 IV6-1.5.zip
+copy /b IV6-1.6.zip.001+IV6-1.6.zip.002+IV6-1.6.zip.003 IV6-1.6.zip
 ```
 
-The first two parts are each 2,000,000,000 bytes. The last is 1,749,538,941 bytes. The assembled ZIP is 5,749,538,941 bytes. Verify its SHA-256 in PowerShell.
+The first two parts are each 2,000,000,000 bytes. The last is 1,834,546,154 bytes. The assembled ZIP is 5,834,546,154 bytes. Verify its SHA-256 in PowerShell.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.5.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.6.zip'
 ```
 
 Expected SHA-256
 
 ```text
-1ae404ee417b48fd41c63bd4f1b02f371d559789cadd4f8ca3a8ad007afeaa95
+ef707211680e986b152a10554f16b1cd02159d5be0aa1907fd2deb1c2d266111
 ```
 
-If the hash matches, choose `IV6-1.5.zip` in the launcher. If it differs, check the filenames and download the parts again before installing.
+If the hash matches, choose `IV6-1.6.zip` in the launcher. If it differs, check the filenames and download the parts again before installing.
 
 </details>
+
+## Backups
+
+Open **Backups** and select **Back up now**. The launcher copies your GTA IV saves and graphics settings, the scripts and plugins you added, and your mod settings into one ZIP in `Documents\Project IV6 Backups`. You can choose another folder. GTA IV itself is not copied. Your own recordings and music are left out.
+
+**Restore** brings back either your saves or your mods and settings. It backs up your current files first and deletes nothing.
 
 ## Mod settings
 
 After installing with the launcher, close GTA IV and open **Mod settings**. Search for a setting such as **Footprints** or **Weighted driving camera**, or filter by group to see related switches. Change a switch and start the game again to try it.
 
-The launcher lists the settings available for your installed features and graphics mode. Across both profiles it supports 207 distinct switches, with up to **197 on Standard** or **204 on RTX Remix**. Before each edit it saves a copy of the affected settings file in `IV6-settings-backups` inside the game folder.
+The launcher lists the settings available for your installed features and graphics mode. Across both profiles it supports 218 distinct switches, with up to **208 on Standard** or **204 on RTX Remix**. Before each edit it saves a copy of the affected settings file in `IV6-settings-backups` inside the game folder.
 
 > **Protect your progress.** If Windows blocks writes to the game folder, IV6 can keep the active copies of your settings, bank, garage, trunk and phone photos in `%LOCALAPPDATA%\ProjectIV6\VirtualStore`. Paste that path into File Explorer and back up the entire folder if it exists. **Never delete it**, even when reinstalling IV6 or changing profiles.
 
+### Ray tracing, sky, sea and seasons
+
+These belong to the **Standard** edition. Each has its own switch in the launcher under **Mod settings**, and in the game under **hold V or Back → Options → Winter and Christmas**.
+
+| Option | What it does |
+| --- | --- |
+| Ray tracing: Lamp shadows | Every lamp, headlight and tail light throws real shadows. |
+| Ray tracing: Full | Neon signs and lit walls light the street as well. Wet roads, cars, glass and water mirror the city. |
+| Ray tracing: Path tracing | Light travels on from wall to wall. The best picture and the slowest. |
+| Real car paint | Clear lacquer, metal flakes that sparkle in the sun, and chrome and rims that mirror the real street. Works with Full and Path tracing. |
+| Real sky and clouds | Volumetric clouds that follow the wind and the weather, the sun, the moon with its real face and phases, more than 9,000 real stars, planets and the Milky Way. |
+| New York weather | Storm cells over parts of the city, harbor fog, sea breeze, and streets that dry slowly after the rain. |
+| Living Water | Waves follow the wind, boats leave a wake and everything that falls in makes rings. |
+| Season | Winter all year, the living year, or one season you pick. In the living year winter brings a lot of snow that keeps growing. |
+
+Ray tracing starts off and needs a graphics card that supports it. The sky, the water and the living year start on. Trees and streets of a new season are complete after the next start of the game.
+
+### DLSS, FSR and frame generation
+
+The **Standard** edition includes NVIDIA DLSS for GeForce RTX cards and AMD FSR 2.4 for any Vulkan 1.3 graphics card. Everything starts off. Change it in the game under **Settings → Graphics**, and the picture follows as soon as you leave the menu, without a restart. You can also set it in the launcher under **Mod settings → Graphics** before you play.
+
+| Option | What it does |
+| --- | --- |
+| Native AA | Smoother, steadier edges at your full resolution. It costs some fps. |
+| Quality | Draws the world at 67% of your resolution in each direction and rebuilds the rest. |
+| Balanced | The same at 59%. |
+| Performance | The same at 50%. The most fps when your graphics card is the limit. |
+| Upscaler | NVIDIA DLSS or AMD FSR. Without a GeForce RTX card, FSR does the work. |
+| Frame generation: 2x | Shows one generated frame between two real ones. It makes motion look smoother but doesn't make the controls respond faster. The game's own fps counter may only show the real frames. |
+| Frame generation: 3x, 4x | Two or three generated frames. They need DLSS and a GeForce RTX 50 card. |
+
+The HUD, map and menus always stay at full resolution. If your processor is the limit, which is common in GTA IV, the smaller presets raise fps only a little. While upscaling is on, the game's own antialiasing is switched off.
+
+They work with winter on or off and pause in menus and after camera cuts. RTX Remix keeps its own DLSS options. If something looks wrong, turn the option off and attach `IV6_Logs\iv6_fsr.log` and `IV6_Logs\iv6_rays.log` to your report.
+
 ## Updates and recovery
 
-- **Updates** — The launcher checks GitHub for stable releases and skips previews. You choose when to download a verified launcher update. Close the current launcher before opening the new EXE from Downloads. If you still use 1.0.0, use the launcher link at the top of this page once to switch to the renamed repository. Both launcher and mod downloads come from GitHub.
-- **Change features or remove IV6** — If winter is off, turn it back on, start the game once and close it. Use the launcher's restore option for installs it manages. Check `IV6-preserved-<timestamp>` in the game folder for changed files, then reinstall with the new choices. For a mod manager installation, use that manager to remove it.
+- **Updates** — The launcher checks GitHub for stable releases and skips previews. You choose when to download a verified launcher update. Close the current launcher before opening the new EXE from Downloads. Both launcher and mod downloads come from GitHub.
+- **Change features or remove IV6** — Close GTA IV and use the launcher's restore option for installs it manages. Check `IV6-preserved-<timestamp>` in the game folder for changed files, then reinstall with the new choices. For a mod manager installation, use that manager to remove it.
+- **Setup stopped halfway** — Open **Help & repair** and select **Restore**. The launcher clears the unfinished files or puts your originals back.
 - **Wrong game version** — Back up other mods before verifying game files. Use the launcher to request Steam verification or open Rockstar Games Launcher and select **Settings → My installed games → GTA IV → Verify integrity**. Store repair can replace modified files. It restores the build offered by the store, which may differ from 1.2.0.59. Recheck the version before installing.
+- **RTX Remix with winter switched off** — From December 30 to January 2, FusionFix shows its own New Year snow. Turn off **Timed events** in the game menu to hide it. Standard follows the winter switch by itself.
+- **Discord activity** — While the launcher is open, your Discord status shows Project IV6. It sends only the mod name and whether you are in the launcher, installing or playing. Turn it off under **Help & repair → Show on Discord**.
 - **Crash or missing feature** — Read the [known issues](docs/KNOWN_FAULTS.txt) and [installation notes](docs/INSTALL.txt). If the problem persists, [report it](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose). Check reports for personal information before sharing.
 
-The text guides in [docs](docs/) are the original files shipped with 1.5. Follow the steps above for the GitHub launcher.
+The text guides in [docs](docs/) are the original files shipped with 1.6. Follow the steps above for the GitHub launcher.
 
 [Controls](docs/Controls.txt) · [Winter guide](docs/Winter%20Guide.md) · [Winter switches](docs/SWITCHES.txt) · [All features](docs/README.txt)
 
@@ -93,15 +139,66 @@ Start with the [contributor guide](CONTRIBUTING.md) and [open issues](https://gi
 | [IV6 Fix](components/iv6fix/) | Modified FusionFix for Standard graphics | [Build instructions](components/iv6fix/README.md) |
 | [Render64](components/render64/) | Standard graphics bridge and 64-bit renderer | [Source overlay and build](components/render64/README.md) |
 | [RTX Remix](components/remix/) | Runtime and bridge patches for RTX graphics | [Patch and build guide](components/remix/README.md) |
+| [Living Water](components/living-water/) | Waves, wind, rain and the weather of New York | [Source and build](components/living-water/README.txt) |
 | [Hooks and storage](components/hooks/) | Script hooks and redirected settings writes | [IV6Store source](components/hooks/store/IV6Store.cpp) |
 
-If you need the full ZIP for a build, the launcher downloads the [1.5 data package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0). The [v1.5.0 release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.5.0) carries the Windows launcher.
+If you need the full ZIP for a build, the launcher downloads the [1.6 data package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.6.0). The [v1.6.0 release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.6.0) carries the Windows launcher.
 
 ## Source and licensing
 
 The Rust launcher and original code owned exclusively by itsdeeezy are available under the [MIT License](LICENSE). You may use that code commercially with the copyright and license notices intact. See [licensing by component](LICENSING.md) for the limits on adaptations, third-party code, art and recordings. The source tree and reusable mod package are separate so players only need to download the launcher manually.
 
 ## Credits and permissions
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
 
 Project IV6 by [itsdeeezy](https://github.com/itsdeeezy) is a free, unofficial fan project. It is unaffiliated with Rockstar Games and Take-Two Interactive. Game content and trademarks belong to their respective owners.
 

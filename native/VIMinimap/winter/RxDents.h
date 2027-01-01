@@ -55,7 +55,7 @@ static bool installed=false;
 // and cleans it up itself (ret 4), A38DCE and A3C645 are its only callers, both test the locked pointer first, and the repair writes 0x4000 floats to the same lock.
 static void arm(){
  const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";
- if(!IsRemix()||!g_exeOk||g_safety.safeMode||!GetPrivateProfileIntA("Winter","Enabled",0,ini.c_str())||!GetPrivateProfileIntA("Winter","RtxSnowDents",1,ini.c_str())||!GetPrivateProfileIntA("Winter","SnowDents",1,ini.c_str()))return;
+ if(!IsRemix()||!g_exeOk||g_safety.safeMode||!WinterAtStart(ini.c_str(),0)||!GetPrivateProfileIntA("Winter","RtxSnowDents",1,ini.c_str())||!GetPrivateProfileIntA("Winter","SnowDents",1,ini.c_str()))return;
  for(auto& s:slots)s.pending.raw.resize(16384);
  const BYTE sig[]={0x53,0x8B,0xDC,0x83,0xEC,0x08,0x83,0xE4,0xF0};
  installed=Site::hook(0xA36EF0,sig,sizeof sig,(void*)&finished,(void**)&finishMap,"RTX snow dents","Winter falls back to hard hits",false);

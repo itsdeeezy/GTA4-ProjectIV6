@@ -20,7 +20,7 @@ static UINT64 hash(const BYTE* b,DWORD n){UINT64 h=0xcbf29ce484222325ull;for(DWO
 static void start(){
  const std::string dir=g_dir+"..\\VIWinter\\",ini=dir+"VIWinter.ini";char s[16]="";
  GetPrivateProfileStringA("Winter","Christmas","1",s,sizeof s,ini.c_str());
- char gone[8];if(GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)||!GetPrivateProfileIntA("Winter","Enabled",0,ini.c_str())||atof(s)<=0||!GetPrivateProfileIntA("Winter","VehicleAds",1,ini.c_str()))return;
+ char gone[8];if(GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)||!WinterAtStart(ini.c_str(),0)||atof(s)<=0||!GetPrivateProfileIntA("Winter","VehicleAds",1,ini.c_str()))return;
  stream=GetPrivateProfileIntA("Winter","StreamAds",1,ini.c_str())!=0;
  strcpy_s(path,(dir+"reprint.bin").c_str());FILE* f=nullptr;if(fopen_s(&f,path,"rb")||!f)return;
  DWORD h[2]={};if(fread(h,4,2,f)==2&&h[0]==0x52505256&&h[1]&&h[1]<4096){rows=new Row[h[1]];if(fread(rows,sizeof(Row),h[1],f)==h[1]){count=int(h[1]);on=true;}}

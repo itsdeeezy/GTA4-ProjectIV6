@@ -1,7 +1,7 @@
-//! A 1.5 installation preset. Snow is drawn by VIMinimap.asi and VIWinter,
+//! An installation preset. Snow is drawn by VIMinimap.asi and VIWinter,
 //! so the official custom plan must keep their loaders, shared scripts,
 //! graphics files, assets and the in-game options menu. This is not a
-//! smaller download. Shift+G can still throw snowballs in 1.5 even with
+//! smaller download. Shift+G can still throw snowballs even with
 //! ambient snowball fights off. Players can change settings after install.
 use crate::{plan::Flags, settings::position};
 use anyhow::{Context, Result};
@@ -13,6 +13,7 @@ const INI: &str = "VIWinter/VIWinter.ini";
 pub fn flags(renderer: &str) -> Flags {
     [
         ("snow", "1"),
+        ("independent", "1"),
         ("profile", "custom"),
         ("renderer", renderer),
         ("pause", "2"),
@@ -78,6 +79,13 @@ const OFF: &[&str] = &[
     "DeepSnowWalk",
     "HighKnees",
     "CoatClear",
+    // Snow all year, under GTA IV's own sky and beside its own sea
+    "Season",
+    "Sky",
+    "LocalWeather",
+    "LivingWater",
+    "WindForces",
+    "Drift",
 ];
 const ON: &[&str] = &[
     "Enabled",
@@ -104,6 +112,61 @@ pub fn configure(dst: &str, original: &[u8]) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Everything except the snow. All files are installed, winter starts off and the
+/// mod then leaves its snow archives out, so the city is GTA IV's own. Mod settings
+/// can switch it on later.
+pub fn without(flags: &Flags) -> bool {
+    flags.get("winter").is_some_and(|v| v == "0")
+}
+
+pub fn switch_off(mut data: Vec<u8>) -> Result<Vec<u8>> {
+    let at = position(&data, "Winter", "Enabled")
+        .with_context(|| format!("Missing the winter switch in {INI}."))?;
+    data[at] = b'0';
+    Ok(data)
+}
+
+const CFG: &str = "plugins/GTAIV.EFLC.FusionFix.cfg";
+const NO_EVENTS: &[u8] = b"[MISC]\r\nTimedEvents = 0\r\n";
+
+/// Takes the file away again if it still holds nothing but our one line.
+pub fn forget_new_year(root: &std::path::Path) {
+    let path = root.join(CFG);
+    if std::fs::read(&path).is_ok_and(|d| d == NO_EVENTS) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// FusionFix shows snow from 30 December to 2 January. Same switch as
+/// Timed events in its own menu. Other settings in the file stay as they are.
+pub fn no_new_year_snow(root: &std::path::Path) -> Result<()> {
+    crate::install::safe(root, CFG)?;
+    let path = root.join(CFG);
+    let mut data = if path.try_exists()? {
+        std::fs::read(&path)?
+    } else {
+        Vec::new()
+    };
+    if let Some(at) = position(&data, "MISC", "TimedEvents") {
+        data[at] = b'0';
+    } else {
+        let text = NO_EVENTS;
+        match data.windows(6).position(|w| w.eq_ignore_ascii_case(b"[MISC]")) {
+            Some(at) => {
+                data.splice(at..at + 6, text[..text.len() - 2].iter().copied());
+            }
+            None => {
+                if !data.is_empty() {
+                    data.extend_from_slice(b"\r\n");
+                }
+                data.extend_from_slice(text);
+            }
+        }
+    }
+    std::fs::write(path, data)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +190,7 @@ mod tests {
             }
             for excluded in [
                 "scripts/iFruitOS.net.dll",
+                "scripts/VIMinimap.net.dll",
                 "scripts/Gunplay.net.dll",
                 "scripts/CharacterSwitch.net.dll",
                 "scripts/VIDrive.net.dll",
@@ -164,6 +228,61 @@ mod tests {
     }
 
     #[test]
+    fn older_receipts_retain_their_original_manifest() -> Result<()> {
+        let mut old = flags("standard");
+        old.remove("independent");
+        let mut files = plan(&old)?;
+        assert!(files.remove("scripts/VIMinimap.net.dll").is_some());
+        assert_eq!(files, plan(&flags("standard"))?);
+        Ok(())
+    }
+
+    #[test]
+    fn everything_except_snow() -> Result<()> {
+        let mut flags = crate::plan::defaults();
+        flags.insert("renderer".into(), "standard".into());
+        assert!(!without(&flags));
+        let full = plan(&flags)?;
+        flags.insert("winter".into(), "0".into());
+        assert!(without(&flags));
+        assert_eq!(full, plan(&flags)?);
+        assert_eq!(
+            switch_off(b"[Winter]\r\nEnabled=1\r\nSnowfall=1".to_vec())?,
+            b"[Winter]\r\nEnabled=0\r\nSnowfall=1"
+        );
+        assert!(switch_off(b"[Other]\r\nEnabled=1".to_vec()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn new_year_snow_switch_keeps_other_settings() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        std::fs::create_dir(d.path().join("plugins"))?;
+        let file = d.path().join("plugins/GTAIV.EFLC.FusionFix.cfg");
+        for (old, new) in [
+            (None, "[MISC]\r\nTimedEvents = 0\r\n"),
+            (
+                Some("[MAIN]\r\nA = 1\r\n[MISC]\r\nTimedEvents = 1\r\nB = 1\r\n"),
+                "[MAIN]\r\nA = 1\r\n[MISC]\r\nTimedEvents = 0\r\nB = 1\r\n",
+            ),
+            (
+                Some("[MISC]\r\nB = 1\r\n"),
+                "[MISC]\r\nTimedEvents = 0\r\nB = 1\r\n",
+            ),
+            (Some("[MAIN]\r\nA = 1"), "[MAIN]\r\nA = 1\r\n[MISC]\r\nTimedEvents = 0\r\n"),
+        ] {
+            if let Some(old) = old {
+                std::fs::write(&file, old)?;
+            }
+            no_new_year_snow(d.path())?;
+            assert_eq!(std::fs::read_to_string(&file)?, new);
+            forget_new_year(d.path());
+            assert_eq!(file.exists(), old.is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_changes_target_switches() -> Result<()> {
         let mut original = b"\xef\xbb\xbf[Winter]\r\n; \xff\r\nSnowTraffic=4\r\n".to_vec();
         let mut expected = original.clone();
@@ -189,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "set IV6_ZIP to the 1.5 release archive"]
+    #[ignore = "set IV6_ZIP to the 1.6 release archive"]
     fn release_ini() -> Result<()> {
         let mut zip = zip::ZipArchive::new(File::open(std::env::var("IV6_ZIP")?)?)?;
         for renderer in ["standard", "rtx"] {

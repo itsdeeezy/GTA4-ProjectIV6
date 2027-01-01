@@ -584,7 +584,20 @@ public class VIHud : Script
     }
     bool zoneApi = true; Vector3 seenPos, heatC, crimePos, arrestPos; float heatR, seerDist = 999f; double outsideSince = -1, crimeAt = -99; int zoneKindLog = -1, rawLast;
     double arrestSeen = -1, arrestOffAt = -1; int cashAtArrest = -1; int clockLast = -1; double clockAt, carryWarnAt = -999, carrySeenSince = -1;
-    long bankBal; double bankReadAt; long lastTotal = -1; float moneyA; bool inShop;
+    [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl)]
+    static extern void MM_Money64(double wallet, double bank, float top, float alpha, float delta, float popup);
+    bool legacyMoney;
+    void SendMoney(long wallet, long bank, float top, float alpha, float delta, float popup)
+    {
+        // Above 2^24 the old float interface rounds whole dollars away.
+        if (!legacyMoney)
+        {
+            try { MM_Money64(wallet, bank, top, alpha, delta, popup); return; }
+            catch (EntryPointNotFoundException) { legacyMoney = true; }
+        }
+        MM_Money(wallet, bank, top, alpha, delta, popup);
+    }
+    long bankBal; double bankReadAt, stockBalanceAt; long lastTotal = -1; float moneyA; bool inShop;
     // VI Bank publishes its numbers every tick (AppDomain data); without it, the balance comes from its state file
     long BankBalance(int cash, out long wallet)
     {
@@ -896,7 +909,26 @@ public class VIHud : Script
         frame++;
         now = sw.Elapsed.TotalSeconds; dt = (float)Math.Min(0.1, now - last); last = now;
         IniWatch(iniFile ?? (iniFile = Path.Combine(gameDir, @"scripts\VIHud.ini")));
-        if (!Enabled) { ResetSales();ShowStock(true); return; }
+        if (!Enabled)
+        {
+            ResetSales(); ShowStock(true);
+            // The pause map reads these values even when GTA draws its own HUD.
+            // Zero opacity leaves gameplay money and popups entirely with GTA.
+            if (miniMap && now >= stockBalanceAt)
+            {
+                stockBalanceAt = now + .25;
+                try
+                {
+                    long wallet;
+                    long account = BankBalance(Player.Money, out wallet);
+                    SendMoney(wallet, account, 22f, 0f, 0f, 0f);
+                }
+                catch (EntryPointNotFoundException) { miniMap = false; }
+                catch (DllNotFoundException) { miniMap = false; }
+                catch { } // the player can be absent during a save load
+            }
+            return;
+        }
         if (test && frame % 20 == 0) TestHook();
 
         Player pl = Player; Ped me = pl.Character;
@@ -1963,7 +1995,7 @@ public class VIHud : Script
         {
             float al = now < moneyUntil || inShop || menuOpen || KeyHeld(0x5A) ? 1f : 0f; moneyA += (al - moneyA) * 0.18f;
             float da = now < deltaUntil ? Clamp01((float)(deltaUntil - now) / 0.8f) : 0f;
-            try { MM_Money(walletNow, bankNow, top * 720f, moneyA, moneyDelta, da); } catch (Exception ex) { miniMap = false; Log("MM_Money: " + ex.Message); }
+            try { SendMoney(walletNow, bankNow, top * 720f, moneyA, moneyDelta, da); } catch (Exception ex) { miniMap = false; Log("MM_Money: " + ex.Message); }
             if ((moneyA > 0.05f || da > 0f) && now > moneyLogAt) { moneyLogAt = now + 2; Log("money rows: wallet " + walletNow + ", bank " + bankNow + ", a " + moneyA.ToString("0.00") + ", popup " + moneyDelta + " " + da.ToString("0.00") + (inShop ? ", in a shop" : "")); }
             if ((da > 0.01f && moneyDelta != 0) || (miniMap && DrawDealerGains())) robLayout[2] = 1;
             if (moneyA > 0.01f) robTop = top * 720f + 59f;

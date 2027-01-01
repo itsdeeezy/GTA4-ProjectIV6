@@ -36,8 +36,67 @@ public partial class VIWinter : GTA.Script {
     float tickTime,reportAt,weatherAt,readAt,footAt,activeDepth=.105f,baseRho=110,storm=1f;
     int frameTime,lastTime,errors;
     bool stepKick,winter,activeLast,forceCloud,weatherLeft,throwPressed,castLoaded,qa,underCover,inRoom,apart;
+    int weatherBeforeSnow=-1;
+    int CurrentWeather(){
+        try{
+            GTA.Native.Pointer w=typeof(int);Function.Call("GET_CURRENT_WEATHER",w);
+            return (int)w;
+        }catch(Exception e){Log("weather unavailable: "+e.Message);return -1;}
+    }
+    void EndWinterWeather(){
+        // FORCE_WEATHER_NOW replaces both weather slots. RELEASE_WEATHER only clears the lock.
+        int before=weatherBeforeSnow,current=CurrentWeather();
+        forceCloud=false;weatherBeforeSnow=-1;
+        if(current!=6)return; // another script already took over
+        try{
+            if(current==6&&before>=0&&before<8&&before!=6&&!Function.Call<bool>("GET_MISSION_FLAG")){
+                Function.Call("FORCE_WEATHER_NOW",before);
+                if(qa)Log("winter off: restored weather "+before);
+            }
+        }finally{Function.Call("RELEASE_WEATHER");}
+    }
+    // A clear interval used to keep forcing the foggy weather type even
+    // at midday, which leaves the game's own automatic lamps in fog mode.
+    static bool WinterFog(float overcast,float hour,float cloud,float blizzard,bool mission,bool held){
+        if(mission || overcast<=0)return false;
+        if(overcast>=1 || hour<8 || hour>=16 || blizzard>.1f)return true;
+        return cloud>=(held?.45f:.65f);
+    }
+    void UpdateWinterWeather(){
+        bool mission=Function.Call<bool>("GET_MISSION_FLAG");
+        bool want=WinterFog(overcast,lastHour,cloud,blizzard,mission,forceCloud);
+        if(forceCloud){
+            if(!want)EndWinterWeather();
+            else if(CurrentWeather()!=6){
+                // Another script owns the weather now. Do not reset its choice.
+                forceCloud=false;weatherBeforeSnow=-1;
+            }
+        }else if(want){
+            int current=CurrentWeather();
+            if(current>=0 && current<8 && current!=6 && current!=4 && current!=5 && current!=7){
+                weatherBeforeSnow=current;
+                Function.Call("FORCE_WEATHER_NOW",6);forceCloud=true;
+            }
+        }
+        if(qa && weatherLeft==forceCloud)Log("weather hour="+lastHour+" cloud="+cloud+" IV6 fog="+forceCloud);
+        weatherLeft=!forceCloud;
+    }
     Vector3 camera,aim,centre;
-    float lastHour,coverCheck;
+    float lastHour,coverCheck,clockAt;
+    // The winter renderer needs its own player view even with the stock radar.
+    [DllImport("VIMinimap.asi",CallingConvention=CallingConvention.Cdecl)]
+    static extern void IV6WinterView(float hour,float x,float y,float z,int interior);
+    bool viewAvailable=true,viewReported;
+    void SendWinterView(){
+        if(!viewAvailable)return;
+        try{
+            IV6WinterView(lastHour,centre.X,centre.Y,centre.Z,inRoom?1:0);
+            if(!viewReported){viewReported=true;Log("Independent winter view active");}
+        }catch(EntryPointNotFoundException){
+            // Original 1.5 ASIs still receive the existing IV6Winter packets.
+            viewAvailable=false;Log("Legacy renderer: no independent winter view");
+        }
+    }
     public VIWinter(){
         Interval=0;
         qa=File.Exists("winter_test.flag");
@@ -748,13 +807,15 @@ public partial class VIWinter : GTA.Script {
             }
             underCover=inRoom&&!FilmedOutdoors();
             apart=inRoom&&!underCover;      // he stands in a room while a scene is filmed in the street: the street has its whole winter, he himself leaves no steps, wears no new snow and warms up
-            if(tickTime>weatherAt){
+            if(tickTime>clockAt||tickTime>weatherAt){
                 GTA.Native.Pointer h=typeof(int),min=typeof(int);Function.Call("GET_TIME_OF_DAY",h,min);
                 lastHour=(int)h+(int)min/60f;
-                if(overcast>0&&!Function.Call<bool>("GET_MISSION_FLAG")){
-                    Function.Call("FORCE_WEATHER_NOW",6);forceCloud=true;
-                }else if(forceCloud){Function.Call("RELEASE_WEATHER");forceCloud=false;}
-                weatherLeft=!forceCloud;
+                clockAt=tickTime+.5f;
+            }
+            SendWinterView();
+            packet[7]=Clamp01((Math.Abs(lastHour-11.65f)-4.6f)/1.28f);
+            if(tickTime>weatherAt){
+                UpdateWinterWeather();
                 weatherAt=tickTime+3;
             }
             if(underCover){
@@ -785,7 +846,7 @@ public partial class VIWinter : GTA.Script {
             }
             Weather(dt);SnowBed(dt);Part(0);
             packet[0]=camera.X;packet[1]=camera.Y;packet[2]=camera.Z;packet[3]=aim.X;packet[4]=aim.Y;packet[5]=aim.Z;
-            packet[6]=tickTime;packet[7]=Clamp01((Math.Abs(lastHour-11.65f)-4.6f)/1.28f);packet[8]=storm;
+            packet[6]=tickTime;packet[8]=storm;
             if(deform&&activeDepth>0)AddFx(12,centre,aim,activeDepth,looseSnow,FallRate(),eroded,laid);
             Standing();Hydrants();draws=missing=0;Part(1);Drive(p,dt,true);Lap(2);Part(2);People(p,dt,true);Part(3);PeopleSnow(p,false);Part(4);Cold(p,dt,apart);Habits(p,dt);Part(5);Shovellers(dt);Part(6);SnowPloughs(dt);Lap(3);Part(7);
             if(tickTime>=footAt){if(!apart)Steps(p);footAt=tickTime+.045f;}Lap(4);

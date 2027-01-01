@@ -21,6 +21,7 @@
  */
 #include <windows.h>
 
+#include "HandleCache.hpp"
 #include "version.h"
 #include "module_processing.h"
 #include "remix_api.h"
@@ -58,6 +59,9 @@
 #include <map>
 #include <atomic>
 #include <array>
+
+#include "fsr/FsrHost.h"
+#include "rays/Rays.h"
 
 using namespace Commands;
 using namespace bridge_util;
@@ -129,12 +133,12 @@ std::unordered_map<uint32_t, IDirect3DDevice9*> gpD3DDevices;
 // Count of headers pulled from the client's Device channel = the client's UID for the next command
 // (handshake SYN/CONTINUE included). Replaces the per-command UID word in the data ring (2026-09-05).
 static UINT g_rxUID = 0;
-std::unordered_map<uint32_t, IDirect3DResource9*> gpD3DResources; // For Textures, Buffers, and Surfaces
+iv6bench::Handles<IDirect3DResource9*,8192> gpD3DResources; // For Textures, Buffers, and Surfaces
 std::unordered_map<uint32_t, IDirect3DVolume9*> gpD3DVolumes;
-std::unordered_map<uint32_t, IDirect3DVertexDeclaration9*> gpD3DVertexDeclarations;
+iv6bench::Handles<IDirect3DVertexDeclaration9*,512> gpD3DVertexDeclarations;
 std::unordered_map<uint32_t, IDirect3DStateBlock9*> gpD3DStateBlocks;
-std::unordered_map<uint32_t, IDirect3DVertexShader9*> gpD3DVertexShaders;
-std::unordered_map<uint32_t, IDirect3DPixelShader9*> gpD3DPixelShaders;
+iv6bench::Handles<IDirect3DVertexShader9*,2048> gpD3DVertexShaders;
+iv6bench::Handles<IDirect3DPixelShader9*,2048> gpD3DPixelShaders;
 std::unordered_map<uint32_t, IDirect3DSwapChain9*> gpD3DSwapChains;
 std::unordered_map<uint32_t, IDirect3DQuery9*> gpD3DQuery;
 std::unordered_map<uint32_t, void*> gMapRemixApi;
@@ -446,6 +450,7 @@ void ProcessDeviceCommandQueue() {
         } else {
           Logger::info("Server side D3D9 Device created successfully!");
           gpD3DDevices[pHandle] = (IDirect3DDevice9Ex*) pD3DDevice;
+          { IV6Amd::created(pD3DDevice); iv6rt::rays.settings(IV6Amd::file.now.rays, IV6Amd::file.now.sky, IV6Amd::file.now.paint); iv6rt::rays.seasons(); }
           if(GlobalOptions::getExposeRemixApi()) {
             remixapi::g_device = (IDirect3DDevice9Ex*) pD3DDevice;
             remixapi::g_remix.dxvk_RegisterD3D9Device(remixapi::g_device);
@@ -492,6 +497,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = ((IDirect3DDevice9Ex*) pD3DDevice)->CreateRenderTargetEx(IN Width, IN Height, IN Format, IN MultiSample, IN MultisampleQuality, IN Lockable, OUT & pSurface, IN nullptr, IN Usage);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pSurface;
+          if (MultiSample == D3DMULTISAMPLE_NONE) IV6Amd::scale.surface(pSurface, Width, Height, Format, false);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -530,6 +536,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = ((IDirect3DDevice9Ex*) pD3DDevice)->CreateDepthStencilSurfaceEx(IN Width, IN Height, IN Format, IN MultiSample, IN MultisampleQuality, IN Discard, OUT & pSurface, IN nullptr, IN Usage);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pSurface;
+          if (MultiSample == D3DMULTISAMPLE_NONE) IV6Amd::scale.surface(pSurface, Width, Height, Format, true);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -582,6 +589,8 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DDevice9Ex_Destroy:
       {
         GET_RES(pD3DDevice, gpD3DDevices);
+        IV6Amd::release(pD3DDevice);
+        iv6rt::rays.release(); iv6rt::rays.year.release(); iv6rt::rays.lacquer.release();
         safeDestroy(pD3DDevice, pD3DDeviceHandle);
         gpD3DDevices.erase(pD3DDeviceHandle);
         break;
@@ -662,7 +671,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DSurface9* pCursorBitmap = nullptr;
         if (pHandle != NULL) {
-          pCursorBitmap = (IDirect3DSurface9*) gpD3DResources[pHandle];
+          pCursorBitmap = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         }
         const auto hresult = pD3DDevice->SetCursorProperties(XHotSpot, YHotSpot, pCursorBitmap);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -732,12 +741,15 @@ void ProcessDeviceCommandQueue() {
           done = true;
         }
 
+        IV6Amd::release(pD3DDevice);
+        iv6rt::rays.release(); iv6rt::rays.year.release(); iv6rt::rays.lacquer.release();
         //Release implicit swapchain
         IDirect3DSwapChain9* pSwapChain = nullptr;
         pD3DDevice->GetSwapChain(0, &pSwapChain);
         pSwapChain->Release();
 
         const auto hresult = pD3DDevice->Reset(&PresentationParameters);
+        if (SUCCEEDED(hresult)) { IV6Amd::created(pD3DDevice); iv6rt::rays.settings(IV6Amd::file.now.rays, IV6Amd::file.now.sky, IV6Amd::file.now.paint); iv6rt::rays.seasons(); }
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -757,12 +769,15 @@ void ProcessDeviceCommandQueue() {
           done = true;
         }
 
+        IV6Amd::release(pD3DDevice);
+        iv6rt::rays.release(); iv6rt::rays.year.release(); iv6rt::rays.lacquer.release();
         //Release implicit swapchain
         IDirect3DSwapChain9* pSwapChain = nullptr;
         pD3DDevice->GetSwapChain(0, &pSwapChain);
         pSwapChain->Release();
 
         const auto hresult = ((IDirect3DDevice9Ex*) pD3DDevice)->ResetEx(&PresentationParameters, pFullscreenDisplayMode);
+        if (SUCCEEDED(hresult)) { IV6Amd::created(pD3DDevice); iv6rt::rays.settings(IV6Amd::file.now.rays, IV6Amd::file.now.sky, IV6Amd::file.now.paint); iv6rt::rays.seasons(); }
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -782,7 +797,10 @@ void ProcessDeviceCommandQueue() {
 
         HWND hwnd = TRUNCATE_HANDLE(HWND, hDestWindowOverride);
 
+        IV6Amd::beforePresent(pD3DDevice, nullptr, pSourceRect, pDestRect, hwnd, pDirtyRegion, 0);
         const auto hresult = pD3DDevice->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion);
+        IV6Amd::afterPresent(pD3DDevice);
+        iv6rt::rays.settings(IV6Amd::file.now.rays, IV6Amd::file.now.sky, IV6Amd::file.now.paint); iv6rt::rays.seasons();
         if (!SUCCEEDED(hresult)) {
           std::stringstream ss;
           ss << "Present() failed! Check all logs for reported errors.";
@@ -854,6 +872,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateTexture(IN Width, IN Height, IN Levels, IN Usage, IN Format, IN Pool, OUT & pTexture, IN nullptr);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pTexture;
+          IV6Amd::scale.texture(pTexture, Width, Height, Levels, Usage, Format);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -909,6 +928,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateVertexBuffer(IN Length, IN Usage, IN FVF, IN Pool, OUT & pVertexBuffer, IN nullptr);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pVertexBuffer;
+          iv6rt::rays.state.made(pVertexBuffer, Length, Usage, false, D3DFMT_UNKNOWN);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -926,6 +946,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateIndexBuffer(IN Length, IN Usage, IN Format, IN Pool, OUT & pIndexBuffer, IN nullptr);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pIndexBuffer;
+          iv6rt::rays.state.made(pIndexBuffer, Length, Usage, true, Format);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -945,6 +966,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateRenderTarget(IN Width, IN Height, IN Format, IN MultiSample, IN MultisampleQuality, IN Lockable, OUT & pSurface, IN nullptr);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pSurface;
+          if (MultiSample == D3DMULTISAMPLE_NONE) IV6Amd::scale.surface(pSurface, Width, Height, Format, false);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -964,6 +986,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateDepthStencilSurface(IN Width, IN Height, IN Format, IN MultiSample, IN MultisampleQuality, IN Discard, OUT & pSurface, IN nullptr);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pHandle] = pSurface;
+          if (MultiSample == D3DMULTISAMPLE_NONE) IV6Amd::scale.surface(pSurface, Width, Height, Format, true);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -977,9 +1000,9 @@ void ProcessDeviceCommandQueue() {
         PULL_OBJ(RECT, pSourceRect);
         PULL_HND(pDestHandle);
         PULL_OBJ(POINT, pDestPoint);
-        const auto& pSourceSurface = (IDirect3DSurface9*) gpD3DResources[pSourceHandle];
+        const auto& pSourceSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pSourceHandle);
         assert(pSourceSurface != nullptr);
-        const auto& pDestinationSurface = (IDirect3DSurface9*) gpD3DResources[pDestHandle];
+        const auto& pDestinationSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pDestHandle);
         assert(pDestinationSurface != nullptr);
         if (pSourceSurface != nullptr && pDestinationSurface != nullptr) {
           hresult = pD3DDevice->UpdateSurface(IN pSourceSurface, IN pSourceRect, IN pDestinationSurface, IN pDestPoint);
@@ -994,9 +1017,9 @@ void ProcessDeviceCommandQueue() {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL_HND(pSourceTextureHandle);
         PULL_HND(pDestinationTextureHandle);
-        const auto& pSourceTexture = (IDirect3DBaseTexture9*) gpD3DResources[pSourceTextureHandle];
+        const auto& pSourceTexture = (IDirect3DBaseTexture9*) gpD3DResources.lookup(pSourceTextureHandle);
         assert(pSourceTexture != nullptr);
-        const auto& pDestinationTexture = (IDirect3DBaseTexture9*) gpD3DResources[pDestinationTextureHandle];
+        const auto& pDestinationTexture = (IDirect3DBaseTexture9*) gpD3DResources.lookup(pDestinationTextureHandle);
         assert(pDestinationTexture != nullptr);
         if (pSourceTexture != nullptr && pDestinationTexture != nullptr) {
           hresult = pD3DDevice->UpdateTexture(IN pSourceTexture, IN pDestinationTexture);
@@ -1010,9 +1033,9 @@ void ProcessDeviceCommandQueue() {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL_HND(pRenderTargetHandle);
         PULL_HND(pDestSurfaceHandle);
-        const auto& pRenderTarget = (IDirect3DSurface9*) gpD3DResources[pRenderTargetHandle];
-        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources[pDestSurfaceHandle];
-        auto hresult = pD3DDevice->GetRenderTargetData(IN pRenderTarget, IN pDestSurface);
+        const auto& pRenderTarget = (IDirect3DSurface9*) gpD3DResources.lookup(pRenderTargetHandle);
+        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pDestSurfaceHandle);
+        auto hresult = pD3DDevice->GetRenderTargetData(IN IV6Amd::scale.whole(pD3DDevice, pRenderTarget), IN pDestSurface);
         hresult = ReturnSurfaceDataToClient(pDestSurface, hresult, currentUID);
         CHECK_HR(hresult);
         break;
@@ -1022,7 +1045,7 @@ void ProcessDeviceCommandQueue() {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL(uint32_t, iSwapChain);
         PULL_HND(pDestSurfaceHandle);
-        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources[pDestSurfaceHandle];
+        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pDestSurfaceHandle);
         IDirect3DSurface9* pBackbuffer = nullptr;
         auto hresult = pD3DDevice->GetFrontBufferData(IN iSwapChain, IN pDestSurface);
         hresult = ReturnSurfaceDataToClient(pDestSurface, hresult, currentUID);
@@ -1037,9 +1060,9 @@ void ProcessDeviceCommandQueue() {
         PULL_HND(pDestHandle);
         PULL_OBJ(RECT, pDestRect);
         PULL(D3DTEXTUREFILTERTYPE, Filter);
-        const auto& pSourceSurface = (IDirect3DSurface9*) gpD3DResources[pSourceHandle];
-        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources[pDestHandle];
-        const auto hresult = pD3DDevice->StretchRect(IN pSourceSurface, IN pSourceRect, IN pDestSurface, IN pDestRect, IN Filter);
+        const auto& pSourceSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pSourceHandle);
+        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pDestHandle);
+        const auto hresult = IV6Amd::scale.stretch(pD3DDevice, IN pSourceSurface, IN pSourceRect, IN pDestSurface, IN pDestRect, IN Filter);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1050,8 +1073,8 @@ void ProcessDeviceCommandQueue() {
         PULL_HND(pHandle);
         PULL_OBJ(RECT, pRect);
         PULL_OBJ(D3DCOLOR, color);
-        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
-        const auto hresult = pD3DDevice->ColorFill(IN pSurface, IN pRect, IN * color);
+        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
+        const auto hresult = IV6Amd::scale.fill(pD3DDevice, IN pSurface, IN pRect, IN * color);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1081,11 +1104,12 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DSurface9* pRenderTarget = nullptr;
         if (pHandle != NULL) {
-          pRenderTarget = (IDirect3DSurface9*) gpD3DResources[pHandle];
+          pRenderTarget = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         }
         assert((pHandle != 0 && pRenderTarget != 0) || pHandle == 0);
         if ((pHandle != 0 && pRenderTarget != 0) || pHandle == 0) {
-          hresult = pD3DDevice->SetRenderTarget(IN RenderTargetIndex, IN pRenderTarget);
+          hresult = IV6Amd::scale.target(pD3DDevice, IN RenderTargetIndex, IN pRenderTarget);
+          iv6rt::rays.target(pD3DDevice, RenderTargetIndex, pRenderTarget);
           CHECK_HR(hresult);
         }
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1112,11 +1136,11 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DSurface9* pDepthStencil = nullptr;
         if (pHandle != NULL) {
-          pDepthStencil = (IDirect3DSurface9*) gpD3DResources[pHandle];
+          pDepthStencil = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         }
         assert((pHandle != 0 && pDepthStencil != 0) || pHandle == 0);
         if ((pHandle != 0 && pDepthStencil != 0) || pHandle == 0) {
-          hresult = pD3DDevice->SetDepthStencilSurface(IN pDepthStencil);
+          hresult = IV6Amd::scale.zTarget(pD3DDevice, IN pDepthStencil);
           CHECK_HR(hresult);
         }
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1162,7 +1186,7 @@ void ProcessDeviceCommandQueue() {
         PULL_DATA(sizeof(D3DRECT) * Count, pRects);
         D3DCOLOR* Color = nullptr;
         PULL_DATA(sizeof(D3DCOLOR), Color);
-        const auto hresult = pD3DDevice->Clear(Count, pRects, Flags, *Color, *Z, Stencil);
+        const auto hresult = IV6Amd::scale.wipe(pD3DDevice, Count, pRects, Flags, *Color, *Z, Stencil);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1186,7 +1210,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL_OBJ(D3DVIEWPORT9, pViewport);
-        const auto hresult = pD3DDevice->SetViewport(pViewport);
+        const auto hresult = IV6Amd::scale.setView(pD3DDevice, pViewport);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1257,34 +1281,50 @@ void ProcessDeviceCommandQueue() {
           if (p + n > end) { Logger::err("StateBatch: truncated record"); break; }
           switch (cmd) {
           case IDirect3DDevice9Ex_SetRenderState:
+            IV6Amd::scale.state((D3DRENDERSTATETYPE) p[0], p[1]);
+            if (p[0] == D3DRS_ALPHATESTENABLE) iv6rt::rays.alphaTest = p[1] != 0;
             pD3DDevice->SetRenderState((D3DRENDERSTATETYPE) p[0], p[1]); break;
           case IDirect3DDevice9Ex_SetSamplerState:
-            pD3DDevice->SetSamplerState(p[0], (D3DSAMPLERSTATETYPE) p[1], p[2]); break;
+            IV6Amd::scale.sampler(pD3DDevice, p[0], (D3DSAMPLERSTATETYPE) p[1], p[2]); break;
           case IDirect3DDevice9Ex_SetTextureStageState:
             pD3DDevice->SetTextureStageState(p[0], (D3DTEXTURESTAGESTATETYPE) p[1], p[2]); break;
           case IDirect3DDevice9Ex_SetTexture:
           {
-            IDirect3DBaseTexture9* pTexture = p[1] ? (IDirect3DBaseTexture9*) gpD3DResources[p[1]] : nullptr;
-            pD3DDevice->SetTexture(p[0], pTexture); break;
+            IDirect3DBaseTexture9* pTexture = p[1] ? (IDirect3DBaseTexture9*) gpD3DResources.lookup(p[1]) : nullptr;
+            if (!p[0]) iv6rt::rays.tex0 = pTexture;
+            IV6Amd::scale.bind(pD3DDevice, p[0], pTexture); break;
           }
           case IDirect3DDevice9Ex_SetVertexDeclaration:
-            pD3DDevice->SetVertexDeclaration(p[0] ? (IDirect3DVertexDeclaration9*) gpD3DVertexDeclarations[p[0]] : nullptr); break;
+            iv6rt::rays.state.declaration(p[0] ? (IDirect3DVertexDeclaration9*) gpD3DVertexDeclarations.lookup(p[0]) : nullptr);
+            IV6Amd::scale.declare(p[0] ? (IDirect3DVertexDeclaration9*) gpD3DVertexDeclarations.lookup(p[0]) : nullptr);
+            pD3DDevice->SetVertexDeclaration(p[0] ? (IDirect3DVertexDeclaration9*) gpD3DVertexDeclarations.lookup(p[0]) : nullptr); break;
           case IDirect3DDevice9Ex_SetVertexShader:
-            pD3DDevice->SetVertexShader(p[0] ? gpD3DVertexShaders[p[0]] : nullptr); break;
+            iv6rt::rays.useVs(p[0] ? gpD3DVertexShaders.lookup(p[0]) : nullptr);
+            pD3DDevice->SetVertexShader(p[0] ? gpD3DVertexShaders.lookup(p[0]) : nullptr); break;
           case IDirect3DDevice9Ex_SetPixelShader:
-            pD3DDevice->SetPixelShader(p[0] ? gpD3DPixelShaders[p[0]] : nullptr); break;
+            iv6rt::rays.usePs(p[0] ? gpD3DPixelShaders.lookup(p[0]) : nullptr);
+            pD3DDevice->SetPixelShader(iv6rt::rays.program(pD3DDevice, p[0] ? gpD3DPixelShaders.lookup(p[0]) : nullptr)); break;
           case IDirect3DDevice9Ex_SetIndices:
-            pD3DDevice->SetIndices(p[0] ? (IDirect3DIndexBuffer9*) gpD3DResources[p[0]] : nullptr); break;
+            iv6rt::rays.state.indices(p[0] ? gpD3DResources.lookup(p[0]) : nullptr);
+            pD3DDevice->SetIndices(p[0] ? (IDirect3DIndexBuffer9*) gpD3DResources.lookup(p[0]) : nullptr); break;
           case IDirect3DDevice9Ex_SetStreamSource:
-            pD3DDevice->SetStreamSource(p[0], p[1] ? (IDirect3DVertexBuffer9*) gpD3DResources[p[1]] : nullptr, p[2], p[3]); break;
+            if (!p[0]) iv6rt::rays.state.stream(p[1] ? gpD3DResources.lookup(p[1]) : nullptr, p[2], p[3]);
+            pD3DDevice->SetStreamSource(p[0], p[1] ? (IDirect3DVertexBuffer9*) gpD3DResources.lookup(p[1]) : nullptr, p[2], p[3]); break;
           case IDirect3DDevice9Ex_SetStreamSourceFreq:
             pD3DDevice->SetStreamSourceFreq(p[0], p[1]); break;
           case IDirect3DDevice9Ex_SetVertexShaderConstantF:
-            pD3DDevice->SetVertexShaderConstantF(p[0], (const float*) (p + 2), p[1]); break;
+            iv6rt::rays.state.constants(p[0], (const float*) (p + 2), p[1]);
+            pD3DDevice->SetVertexShaderConstantF(p[0], IV6Amd::scale.constants(0, p[0], (const float*) (p + 2), p[1]), p[1]); break;
           case IDirect3DDevice9Ex_SetPixelShaderConstantF:
-            pD3DDevice->SetPixelShaderConstantF(p[0], (const float*) (p + 2), p[1]); break;
+            if (n == 30 && p[0] == 210 && p[1] == 7 && IV6Amd::tagged((const float*) (p + 2)))
+              { iv6rt::rays.picture(pD3DDevice, (const float*) (p + 2)); IV6Amd::scene(pD3DDevice, (const float*) (p + 2)); }
+            else iv6rt::rays.constant(p[0], (const float*) (p + 2), p[1]);
+            pD3DDevice->SetPixelShaderConstantF(p[0], IV6Amd::scale.constants(1, p[0], (const float*) (p + 2), p[1]), p[1]); break;
           case IDirect3DDevice9Ex_DrawIndexedPrimitive:   // IV6
           {
+            IV6Amd::scale.draw(pD3DDevice, p[5]); IV6Amd::drawn('D', p[5]);
+            iv6rt::rays.draw(pD3DDevice, (D3DPRIMITIVETYPE) p[0], (INT) p[1], p[2], p[3], p[4], p[5]);
+            iv6rt::rays.year.draw(pD3DDevice, iv6rt::rays.state.where());
             const auto hresult = pD3DDevice->DrawIndexedPrimitive((D3DPRIMITIVETYPE) p[0], (INT) p[1], p[2], p[3], p[4], p[5]);
             CHECK_HR(hresult);
             s_batchedDraws++;
@@ -1292,6 +1332,9 @@ void ProcessDeviceCommandQueue() {
           }
           case IDirect3DDevice9Ex_DrawPrimitive:
           {
+            IV6Amd::scale.draw(pD3DDevice, p[2]); IV6Amd::drawn('D', p[2]);
+            iv6rt::rays.year.draw(pD3DDevice, iv6rt::rays.state.where());
+            if (iv6rt::rays.sea()) iv6rt::rays.seaMask(pD3DDevice, [&] { pD3DDevice->DrawPrimitive((D3DPRIMITIVETYPE) p[0], p[1], p[2]); });
             const auto hresult = pD3DDevice->DrawPrimitive((D3DPRIMITIVETYPE) p[0], p[1], p[2]);
             CHECK_HR(hresult);
             s_batchedDraws++;
@@ -1310,6 +1353,8 @@ void ProcessDeviceCommandQueue() {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL(D3DRENDERSTATETYPE, State);
         PULL_D(Value);
+        IV6Amd::scale.state(State, Value);
+        if (State == D3DRS_ALPHATESTENABLE) iv6rt::rays.alphaTest = Value != 0;
         const auto hresult = pD3DDevice->SetRenderState(IN State, IN Value);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1325,6 +1370,7 @@ void ProcessDeviceCommandQueue() {
         IDirect3DStateBlock9* pSB;
         const auto hresult = pD3DDevice->CreateStateBlock((D3DSTATEBLOCKTYPE) Type, &pSB);
         if (SUCCEEDED(hresult)) {
+          IV6Amd::scale.keep(pSB, (D3DSTATEBLOCKTYPE) Type);
           gpD3DStateBlocks[pHandle] = pSB;
         }
         CHECK_HR(hresult);
@@ -1335,6 +1381,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_RES(pD3DDevice, gpD3DDevices);
         const auto hresult = pD3DDevice->BeginStateBlock();
+        IV6Amd::scale.recording = SUCCEEDED(hresult);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1345,6 +1392,7 @@ void ProcessDeviceCommandQueue() {
         PULL_HND(pHandle);
         IDirect3DStateBlock9* pSB;
         const auto hresult = pD3DDevice->EndStateBlock(&pSB);
+        IV6Amd::scale.recording = false;
         if (SUCCEEDED(hresult)) {
           gpD3DStateBlocks[pHandle] = pSB;
         }
@@ -1365,10 +1413,11 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DBaseTexture9* pTexture = nullptr;
         if (pHandle != NULL) {
-          pTexture = (IDirect3DBaseTexture9*) gpD3DResources[pHandle];
+          pTexture = (IDirect3DBaseTexture9*) gpD3DResources.lookup(pHandle);
           assert(pTexture != nullptr);
         }
-        const auto hresult = pD3DDevice->SetTexture(IN Stage, IN pTexture);
+        if (!Stage) iv6rt::rays.tex0 = pTexture;
+        const auto hresult = IV6Amd::scale.bind(pD3DDevice, IN Stage, IN pTexture);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1394,7 +1443,7 @@ void ProcessDeviceCommandQueue() {
         PULL_D(Sampler);
         PULL(D3DSAMPLERSTATETYPE, Type);
         PULL_D(Value);
-        const auto hresult = pD3DDevice->SetSamplerState(IN Sampler, IN Type, IN Value);
+        const auto hresult = IV6Amd::scale.sampler(pD3DDevice, IN Sampler, IN Type, IN Value);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1413,7 +1462,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL_OBJ(RECT, pRect);
-        const auto hresult = pD3DDevice->SetScissorRect(pRect);
+        const auto hresult = IV6Amd::scale.setCut(pD3DDevice, pRect);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1451,6 +1500,9 @@ void ProcessDeviceCommandQueue() {
         PULL(D3DPRIMITIVETYPE, PrimitiveType);
         PULL_U(StartVertex);
         PULL_U(PrimitiveCount);
+        IV6Amd::scale.draw(pD3DDevice, PrimitiveCount); IV6Amd::drawn('D', PrimitiveCount);
+        iv6rt::rays.year.draw(pD3DDevice, iv6rt::rays.state.where());
+        if (iv6rt::rays.sea()) iv6rt::rays.seaMask(pD3DDevice, [&] { pD3DDevice->DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount); });
         const auto hresult = pD3DDevice->DrawPrimitive(IN PrimitiveType, IN StartVertex, IN PrimitiveCount);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1465,6 +1517,9 @@ void ProcessDeviceCommandQueue() {
         PULL_U(NumVertices);
         PULL_U(startIndex);
         PULL_U(primCount);
+        IV6Amd::scale.draw(pD3DDevice, primCount); IV6Amd::drawn('D', primCount);
+        iv6rt::rays.draw(pD3DDevice, Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
+        iv6rt::rays.year.draw(pD3DDevice, iv6rt::rays.state.where());
         const auto hresult = pD3DDevice->DrawIndexedPrimitive(IN Type, IN BaseVertexIndex, IN MinVertexIndex, IN NumVertices, IN startIndex, IN primCount);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1478,7 +1533,10 @@ void ProcessDeviceCommandQueue() {
         void* pVertexStreamZeroData = nullptr;
         DeviceBridge::get_data(&pVertexStreamZeroData);
         PULL_U(VertexStreamZeroStride);
-        const auto hresult = pD3DDevice->DrawPrimitiveUP(IN PrimitiveType, IN PrimitiveCount, IN pVertexStreamZeroData, IN VertexStreamZeroStride);
+        if (iv6rt::rays.sea()) iv6rt::rays.seaMask(pD3DDevice, [&] { pD3DDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride); });
+        IV6Amd::drawn('U', PrimitiveCount);
+        if (VertexStreamZeroStride == 24 && PrimitiveCount == 2) IV6Amd::grade(PrimitiveCount, [&] { pD3DDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride); });
+        const auto hresult = pD3DDevice->DrawPrimitiveUP(IN PrimitiveType, IN PrimitiveCount, IN IV6Amd::scale.points(pD3DDevice, pVertexStreamZeroData, IV6Amd::Scale::count(PrimitiveType, PrimitiveCount), VertexStreamZeroStride), IN VertexStreamZeroStride);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1498,7 +1556,8 @@ void ProcessDeviceCommandQueue() {
         void* pVertexStreamZeroData = nullptr;
         DeviceBridge::get_data(&pVertexStreamZeroData);
 
-        const auto hresult = pD3DDevice->DrawIndexedPrimitiveUP(IN PrimitiveType, IN MinVertexIndex, IN NumVertices, IN PrimitiveCount, IN pIndexData, IN IndexDataFormat, IN pVertexStreamZeroData, IN VertexStreamZeroStride);
+        if (iv6rt::rays.sea()) iv6rt::rays.seaMask(pD3DDevice, [&] { pD3DDevice->DrawIndexedPrimitiveUP(PrimitiveType, MinVertexIndex, NumVertices, PrimitiveCount, pIndexData, IndexDataFormat, pVertexStreamZeroData, VertexStreamZeroStride); });
+        const auto hresult = pD3DDevice->DrawIndexedPrimitiveUP(IN PrimitiveType, IN MinVertexIndex, IN NumVertices, IN PrimitiveCount, IN pIndexData, IN IndexDataFormat, IN IV6Amd::scale.points(pD3DDevice, pVertexStreamZeroData, MinVertexIndex + NumVertices, VertexStreamZeroStride), IN VertexStreamZeroStride);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1513,8 +1572,8 @@ void ProcessDeviceCommandQueue() {
         PULL_HND(pVertexDeclHandle);
         PULL(DWORD, Flags);
 
-        const auto& pVertexDecl = gpD3DVertexDeclarations[pVertexDeclHandle];
-        const auto& pDestBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pVertexBufferHandle];
+        const auto& pVertexDecl = gpD3DVertexDeclarations.lookup(pVertexDeclHandle);
+        const auto& pDestBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pVertexBufferHandle);
 
         const auto hresult = pD3DDevice->ProcessVertices(SrcStartIndex, DestIndex, VertexCount, pDestBuffer, pVertexDecl, Flags);
         CHECK_HR(hresult);
@@ -1532,6 +1591,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateVertexDeclaration(IN pVertexElements, OUT & pDecl);
         if (SUCCEEDED(hresult)) {
           gpD3DVertexDeclarations[pHandle] = pDecl;
+          IV6Amd::scale.declared(pDecl);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -1543,8 +1603,10 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DVertexDeclaration9* pVertexDecl = nullptr;
         if (pHandle != NULL) {
-          pVertexDecl = (IDirect3DVertexDeclaration9*) gpD3DVertexDeclarations[pHandle];
+          pVertexDecl = (IDirect3DVertexDeclaration9*) gpD3DVertexDeclarations.lookup(pHandle);
         }
+        IV6Amd::scale.declare(pVertexDecl);
+        iv6rt::rays.state.declaration(pVertexDecl);
         const auto hresult = pD3DDevice->SetVertexDeclaration(IN pVertexDecl);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1556,6 +1618,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_RES(pD3DDevice, gpD3DDevices);
         PULL_D(FVF);
+        IV6Amd::scale.fvf(FVF);
         const auto hresult = pD3DDevice->SetFVF(IN FVF);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1574,6 +1637,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreateVertexShader(IN pFunction, OUT & pShader);
         if (SUCCEEDED(hresult)) {
           gpD3DVertexShaders[pHandle] = pShader;
+          iv6rt::rays.vertex(pShader, pFunction, dataSize);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -1585,8 +1649,9 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DVertexShader9* pShader = nullptr;
         if (pHandle != NULL) {
-          pShader = gpD3DVertexShaders[pHandle];
+          pShader = gpD3DVertexShaders.lookup(pHandle);
         }
+        iv6rt::rays.useVs(pShader);
         const auto hresult = pD3DDevice->SetVertexShader(IN pShader);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1601,7 +1666,8 @@ void ProcessDeviceCommandQueue() {
         PULL_U(Count);
         float* pConstantData = nullptr;
         PULL_DATA(Count * sizeof(float) * 4, pConstantData);
-        const auto hresult = pD3DDevice->SetVertexShaderConstantF(IN StartRegister, IN pConstantData, IN Count);
+        iv6rt::rays.state.constants(StartRegister, pConstantData, Count);
+        const auto hresult = pD3DDevice->SetVertexShaderConstantF(IN StartRegister, IN IV6Amd::scale.constants(0, StartRegister, pConstantData, Count), IN Count);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1645,8 +1711,9 @@ void ProcessDeviceCommandQueue() {
         PULL_U(Stride);
         IDirect3DVertexBuffer9* pStreamData = nullptr;
         if (pHandle != NULL) {
-          pStreamData = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
+          pStreamData = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pHandle);
         }
+        if (!StreamNumber) iv6rt::rays.state.stream(pStreamData, OffsetInBytes, Stride);
         const auto hresult = pD3DDevice->SetStreamSource(IN StreamNumber, IN pStreamData, IN OffsetInBytes, IN Stride);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1672,8 +1739,9 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DIndexBuffer9* pIndexData = NULL;
         if (pHandle != NULL) {
-          pIndexData = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
+          pIndexData = (IDirect3DIndexBuffer9*) gpD3DResources.lookup(pHandle);
         }
+        iv6rt::rays.state.indices(pIndexData);
         const auto hresult = pD3DDevice->SetIndices(IN pIndexData);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1692,6 +1760,7 @@ void ProcessDeviceCommandQueue() {
         const auto hresult = pD3DDevice->CreatePixelShader(IN pFunction, OUT & pShader);
         if (SUCCEEDED(hresult)) {
           gpD3DPixelShaders[pHandle] = pShader;
+          iv6rt::rays.pixel(pShader, pFunction, dataSize);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -1703,9 +1772,10 @@ void ProcessDeviceCommandQueue() {
         PULL_U(pHandle);
         IDirect3DPixelShader9* pShader = nullptr;
         if (pHandle != NULL) {
-          pShader = gpD3DPixelShaders[pHandle];
+          pShader = gpD3DPixelShaders.lookup(pHandle);
         }
-        const auto hresult = pD3DDevice->SetPixelShader(IN pShader);
+        iv6rt::rays.usePs(pShader);
+        const auto hresult = pD3DDevice->SetPixelShader(iv6rt::rays.program(pD3DDevice, pShader));
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1719,7 +1789,10 @@ void ProcessDeviceCommandQueue() {
         PULL_U(Count);
         float* pConstantData = nullptr;
         PULL_DATA(Count * sizeof(float) * 4, pConstantData);
-        const auto hresult = pD3DDevice->SetPixelShaderConstantF(IN StartRegister, IN pConstantData, IN Count);
+        if (StartRegister == 210 && Count == 7 && pConstantData_len == 28 * sizeof(float) && IV6Amd::tagged(pConstantData))
+          { iv6rt::rays.picture(pD3DDevice, pConstantData); IV6Amd::scene(pD3DDevice, pConstantData); }
+        else iv6rt::rays.constant(StartRegister, pConstantData, Count);
+        const auto hresult = pD3DDevice->SetPixelShaderConstantF(IN StartRegister, IN IV6Amd::scale.constants(1, StartRegister, pConstantData, Count), IN Count);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1793,11 +1866,11 @@ void ProcessDeviceCommandQueue() {
         PULL(D3DCOMPOSERECTSOP, Operation);
         PULL(int, Xoffset);
         PULL(int, Yoffset);
-        const auto& srcSurface = (IDirect3DSurface9*) gpD3DResources[pSrcSurface];
-        const auto& destSurface = (IDirect3DSurface9*) gpD3DResources[pDestSurface];
+        const auto& srcSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pSrcSurface);
+        const auto& destSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pDestSurface);
 
-        const auto& srcVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pSrcRect];
-        const auto& destVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pDestRect];
+        const auto& srcVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pSrcRect);
+        const auto& destVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pDestRect);
 
         const auto hresult = ((IDirect3DDevice9Ex*) pD3DDevice)->ComposeRects(IN srcSurface, IN destSurface, IN srcVertexBuffer, IN NumRects, IN destVertexBuffer, IN Operation, IN Xoffset, IN Yoffset);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -1839,6 +1912,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         const auto& pSB = gpD3DStateBlocks[pHandle];
+        IV6Amd::scale.lost(pSB);
         safeDestroy(pSB, pHandle);
         gpD3DStateBlocks.erase(pHandle);
         break;
@@ -1850,6 +1924,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         const auto& pSB = gpD3DStateBlocks[pHandle];
         const auto hresult = pSB->Capture();
+        IV6Amd::scale.kept(pSB);
         CHECK_HR(hresult);
         break;
       }
@@ -1859,6 +1934,8 @@ void ProcessDeviceCommandQueue() {
         const auto& pSB = gpD3DStateBlocks[pHandle];
         assert(pSB != nullptr);
         const auto hresult = pSB->Apply();
+        if (!gpD3DDevices.empty()) IV6Amd::scale.applied(gpD3DDevices.begin()->second, pSB);
+        iv6rt::rays.stale = true;
         CHECK_HR(hresult);
         break;
       }
@@ -1894,7 +1971,22 @@ void ProcessDeviceCommandQueue() {
 
         HWND hwnd = TRUNCATE_HANDLE(HWND, hDestWindowOverride);
 
+        IDirect3DDevice9* presentDevice = nullptr;
+        bool isPrimary = false;
+        if (SUCCEEDED(pSwapChain->GetDevice(&presentDevice)) && presentDevice) {
+          IDirect3DSwapChain9* primary = nullptr;
+          isPrimary = SUCCEEDED(presentDevice->GetSwapChain(0, &primary)) && primary == pSwapChain;
+          if (primary) primary->Release();
+          if (isPrimary)
+            IV6Amd::beforePresent(presentDevice, pSwapChain, pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags);
+          else
+            IV6Amd::skipPresent(presentDevice);
+        }
         const auto hresult = pSwapChain->Present(pSourceRect, pDestRect, hwnd, pDirtyRegion, dwFlags);
+        if (presentDevice) {
+          if (isPrimary) { IV6Amd::afterPresent(presentDevice); iv6rt::rays.settings(IV6Amd::file.now.rays, IV6Amd::file.now.sky, IV6Amd::file.now.paint); iv6rt::rays.seasons(); }
+          presentDevice->Release();
+        }
 
         if (!SUCCEEDED(hresult)) {
           std::stringstream ss;
@@ -1914,7 +2006,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_RES(pSwapChain, gpD3DSwapChains);
         PULL_HND(pDestSurfaceHandle);
-        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources[pDestSurfaceHandle];
+        const auto& pDestSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pDestSurfaceHandle);
         auto hresult = pSwapChain->GetFrontBufferData(pDestSurface);
         if (SUCCEEDED(hresult)) {
           gpD3DResources[pDestSurfaceHandle] = pDestSurface;
@@ -1967,7 +2059,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL(DWORD, PriorityNew);
-        const auto& pResource = gpD3DResources[pHandle];
+        const auto& pResource = gpD3DResources.lookup(pHandle);
         assert(pResource != nullptr);
         pResource->SetPriority(PriorityNew);
         break;
@@ -1977,7 +2069,7 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DResource9_PreLoad:
       {
         GET_HND(pHandle);
-        const auto& pResource = gpD3DResources[pHandle];
+        const auto& pResource = gpD3DResources.lookup(pHandle);
         assert(pResource != nullptr);
         pResource->PreLoad();
         break;
@@ -1993,14 +2085,15 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DVertexDeclaration9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pVertexDeclaration = gpD3DVertexDeclarations[pHandle];
+        const auto& pVertexDeclaration = gpD3DVertexDeclarations.lookup(pHandle);
         pVertexDeclaration->AddRef();
         break;
       }
       case IDirect3DVertexDeclaration9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pVertexDeclaration = gpD3DVertexDeclarations[pHandle];
+        const auto& pVertexDeclaration = gpD3DVertexDeclarations.lookup(pHandle);
+        iv6rt::rays.state.forget(pVertexDeclaration);
         safeDestroy(pVertexDeclaration, pHandle);
         gpD3DVertexDeclarations.erase(pHandle);
         break;
@@ -2018,14 +2111,14 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DVertexShader9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pVertexShader = gpD3DVertexShaders[pHandle];
+        const auto& pVertexShader = gpD3DVertexShaders.lookup(pHandle);
         pVertexShader->AddRef();
         break;
       }
       case IDirect3DVertexShader9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pVertexShader = gpD3DVertexShaders[pHandle];
+        const auto& pVertexShader = gpD3DVertexShaders.lookup(pHandle);
         safeDestroy(pVertexShader, pHandle);
         gpD3DVertexShaders.erase(pHandle);
         break;
@@ -2043,14 +2136,15 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DPixelShader9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pPixelShader = gpD3DPixelShaders[pHandle];
+        const auto& pPixelShader = gpD3DPixelShaders.lookup(pHandle);
         pPixelShader->AddRef();
         break;
       }
       case IDirect3DPixelShader9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pPixelShader = gpD3DPixelShaders[pHandle];
+        const auto& pPixelShader = gpD3DPixelShaders.lookup(pHandle);
+        iv6rt::rays.year.gone(pPixelShader); iv6rt::rays.lacquer.gone(pPixelShader);
         safeDestroy(pPixelShader, pHandle);
         gpD3DPixelShaders.erase(pHandle);
         break;
@@ -2089,7 +2183,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL(DWORD, LODNew);
-        const auto& pResource = gpD3DResources[pHandle];
+        const auto& pResource = gpD3DResources.lookup(pHandle);
         if (pResource != nullptr) {
           ((IDirect3DBaseTexture9*) pResource)->SetLOD(LODNew);
         }
@@ -2105,7 +2199,7 @@ void ProcessDeviceCommandQueue() {
         HRESULT hresult = D3DERR_INVALIDCALL;
         GET_HND(pHandle);
         PULL(D3DTEXTUREFILTERTYPE, FilterType);
-        const auto& pResource = gpD3DResources[pHandle];
+        const auto& pResource = gpD3DResources.lookup(pHandle);
         if (pResource != nullptr) {
           hresult = ((IDirect3DBaseTexture9*) pResource)->SetAutoGenFilterType(FilterType);
           SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
@@ -2118,7 +2212,7 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DBaseTexture9_GenerateMipSubLevels:
       {
         GET_HND(pHandle);
-        const auto& pResource = gpD3DResources[pHandle];
+        const auto& pResource = gpD3DResources.lookup(pHandle);
         if (pResource != nullptr) {
           ((IDirect3DBaseTexture9*) pResource)->GenerateMipSubLevels();
         }
@@ -2134,14 +2228,16 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DTexture9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
+        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pHandle);
         pTexture->AddRef();
         break;
       }
       case IDirect3DTexture9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
+        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pHandle);
+        IV6Amd::scale.forget(pTexture);
+        iv6rt::rays.hue.erase(pTexture);
         safeDestroy(pTexture, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -2170,7 +2266,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_D(orig_cnt);
-        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
+        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pHandle);
         const auto cnt = pTexture->GetLevelCount();
         assert(orig_cnt == cnt);
         break;
@@ -2186,7 +2282,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         PULL_OBJ(D3DSURFACE_DESC, orig_desc);
         PULL_U(Level);
-        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
+        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pHandle);
         D3DSURFACE_DESC pDesc;
         const auto hresult = pTexture->GetLevelDesc(Level, &pDesc);
         CHECK_HR(hresult);
@@ -2197,7 +2293,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pTextureHandle);
         PULL_U(Level);
         PULL_HND(pSurfaceHandle);
-        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pTextureHandle];
+        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pTextureHandle);
         LPDIRECT3DSURFACE9 pSurfaceLevel;
         const auto hresult = pTexture->GetSurfaceLevel(IN Level, OUT & pSurfaceLevel);
         if (SUCCEEDED(hresult)) {
@@ -2220,7 +2316,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_OBJ(RECT, pDirtyRect);
-        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources[pHandle];
+        const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pHandle);
         const auto hresult = pTexture->AddDirtyRect(IN pDirtyRect);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         CHECK_HR(hresult);
@@ -2235,14 +2331,14 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DVolumeTexture9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pHandle);
         pVolumeTexture->AddRef();
         break;
       }
       case IDirect3DVolumeTexture9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pHandle);
         safeDestroy(pVolumeTexture, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -2271,7 +2367,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_D(orig_cnt);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pHandle);
         const auto cnt = pVolumeTexture->GetLevelCount();
         assert(orig_cnt == cnt);
         break;
@@ -2287,7 +2383,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         PULL_OBJ(D3DVOLUME_DESC, orig_desc);
         PULL_U(Level);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pHandle);
         D3DVOLUME_DESC pDesc;
         const auto hresult = pVolumeTexture->GetLevelDesc(Level, &pDesc);
         CHECK_HR(hresult);
@@ -2298,7 +2394,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pVolumeTextureHandle);
         PULL_U(Level);
         PULL_HND(pVolumeLevelHandle);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pVolumeTextureHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pVolumeTextureHandle);
         LPDIRECT3DVOLUME9 pVolumeLevel;
         const auto hresult = pVolumeTexture->GetVolumeLevel(IN Level, OUT & pVolumeLevel);
         if (SUCCEEDED(hresult)) {
@@ -2318,7 +2414,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(Level);
         PULL_OBJ(D3DBOX, pBox);
         PULL_D(Flags);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pHandle);
         // Now lock the box so we can copy the data into it
         D3DLOCKED_BOX pLockedVolume;
         auto hresult = pVolumeTexture->LockBox(IN Level, IN & pLockedVolume, IN pBox, IN Flags);
@@ -2359,7 +2455,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         PULL_U(Level);
         PULL_OBJ(D3DBOX, pBox);
-        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources[pHandle];
+        const auto& pVolumeTexture = (IDirect3DVolumeTexture9*) gpD3DResources.lookup(pHandle);
         const auto hresult = pVolumeTexture->AddDirtyBox(IN pBox);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         CHECK_HR(hresult);
@@ -2374,14 +2470,14 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DCubeTexture9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pHandle];
+        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources.lookup(pHandle);
         pCubeTexture->AddRef();
         break;
       }
       case IDirect3DCubeTexture9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pHandle];
+        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources.lookup(pHandle);
         safeDestroy(pCubeTexture, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -2410,7 +2506,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_D(orig_cnt);
-        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pHandle];
+        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources.lookup(pHandle);
         const auto cnt = pCubeTexture->GetLevelCount();
         assert(orig_cnt == cnt);
         break;
@@ -2426,7 +2522,7 @@ void ProcessDeviceCommandQueue() {
         PULL_OBJ(D3DSURFACE_DESC, orig_desc);
         PULL_U(Level);
         GET_HND(pHandle);
-        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pHandle];
+        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources.lookup(pHandle);
         D3DSURFACE_DESC pDesc;
         const auto hresult = pCubeTexture->GetLevelDesc(Level, &pDesc);
         CHECK_HR(hresult);
@@ -2438,7 +2534,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(Level);
         GET_HND(pCubeTextureHandle);
         PULL_HND(pCubeMapSurfaceHandle);
-        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pCubeTextureHandle];
+        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources.lookup(pCubeTextureHandle);
         LPDIRECT3DSURFACE9 pCubeMapSurface;
         const auto hresult = pCubeTexture->GetCubeMapSurface(IN FaceType, IN Level, OUT & pCubeMapSurface);
         if (SUCCEEDED(hresult)) {
@@ -2462,7 +2558,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pCubeTextureHandle);
         PULL(D3DCUBEMAP_FACES, FaceType);
         PULL_OBJ(RECT, pDirtyRect);
-        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources[pCubeTextureHandle];
+        const auto& pCubeTexture = (IDirect3DCubeTexture9*) gpD3DResources.lookup(pCubeTextureHandle);
         const auto hresult = pCubeTexture->AddDirtyRect(IN FaceType, IN pDirtyRect);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         CHECK_HR(hresult);
@@ -2477,14 +2573,15 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DVertexBuffer9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
+        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pHandle);
         pVertexBuffer->AddRef();
         break;
       }
       case IDirect3DVertexBuffer9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
+        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pHandle);
+        iv6rt::rays.state.gone(pVertexBuffer);
         safeDestroy(pVertexBuffer, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -2520,7 +2617,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(offset);
         PULL_U(size);
         void* pbData = nullptr;
-        IDirect3DResource9* const pRes = gpD3DResources[pHandle];
+        IDirect3DResource9* const pRes = gpD3DResources.lookup(pHandle);
         auto hresult = !pRes ? D3DERR_INVALIDCALL :
           isVertex ? ((IDirect3DVertexBuffer9*) pRes)->Lock(offset, size, &pbData, D3DLOCK_READONLY)
                    : ((IDirect3DIndexBuffer9*) pRes)->Lock(offset, size, &pbData, D3DLOCK_READONLY);
@@ -2543,7 +2640,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(OffsetToLock);
         PULL_U(SizeToLock);
         PULL_D(Flags);
-        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
+        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pHandle);
 
         // Now lock the buffer so we can copy the data into it
         void* pbData = nullptr;
@@ -2568,6 +2665,7 @@ void ProcessDeviceCommandQueue() {
           assert(SizeToLock == size);
         }
         memcpy(pbData, data, SizeToLock);
+        iv6rt::rays.state.wrote(pVertexBuffer);
         hresult = pVertexBuffer->Unlock();
         CHECK_HR(hresult);
 
@@ -2577,7 +2675,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_OBJ(D3DVERTEXBUFFER_DESC, orig_desc);
-        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources[pHandle];
+        const auto& pVertexBuffer = (IDirect3DVertexBuffer9*) gpD3DResources.lookup(pHandle);
         D3DVERTEXBUFFER_DESC pDesc;
         const auto hresult = pVertexBuffer->GetDesc(OUT & pDesc);
         CHECK_HR(hresult);
@@ -2592,14 +2690,15 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DIndexBuffer9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
+        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources.lookup(pHandle);
         pIndexBuffer->AddRef();
         break;
       }
       case IDirect3DIndexBuffer9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
+        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources.lookup(pHandle);
+        iv6rt::rays.state.gone(pIndexBuffer);
         safeDestroy(pIndexBuffer, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -2634,7 +2733,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(OffsetToLock);
         PULL_U(SizeToLock);
         PULL_D(Flags);
-        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
+        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources.lookup(pHandle);
 
         // Now lock the buffer so we can copy the data into it
         void* pbData = nullptr;
@@ -2659,6 +2758,7 @@ void ProcessDeviceCommandQueue() {
           assert(SizeToLock == size);
         }
         memcpy(pbData, data, SizeToLock);
+        iv6rt::rays.state.wrote(pIndexBuffer);
         hresult = pIndexBuffer->Unlock();
         CHECK_HR(hresult);
         break;
@@ -2667,7 +2767,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_OBJ(D3DINDEXBUFFER_DESC, orig_desc);
-        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources[pHandle];
+        const auto& pIndexBuffer = (IDirect3DIndexBuffer9*) gpD3DResources.lookup(pHandle);
         D3DINDEXBUFFER_DESC pDesc;
         const auto hresult = pIndexBuffer->GetDesc(OUT & pDesc);
         CHECK_HR(hresult);
@@ -2682,14 +2782,15 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DSurface9_AddRef:
       {
         GET_HND(pHandle);
-        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
+        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         pSurface->AddRef();
         break;
       }
       case IDirect3DSurface9_Destroy:
       {
         GET_HND(pHandle);
-        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
+        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
+        IV6Amd::scale.forget(pSurface);
         safeDestroy(pSurface, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -2716,7 +2817,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         PULL_OBJ(D3DSURFACE_DESC, orig_desc);
-        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
+        const auto& pSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         D3DSURFACE_DESC pDesc;
         const auto hresult = pSurface->GetDesc(OUT & pDesc);
         CHECK_HR(hresult);
@@ -2726,7 +2827,7 @@ void ProcessDeviceCommandQueue() {
       {
         // Currently we only recieve calls for LockRect in cases where backbuffer data is to be copied for screenshots
         GET_HND(pHandle);
-        const auto pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
+        const auto pSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         HRESULT hresult = ReturnSurfaceDataToClient(pSurface, S_OK, currentUID);
         CHECK_HR(hresult);
         break;
@@ -2736,7 +2837,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         PULL_OBJ(RECT, pRect);
         PULL_D(Flags);
-        const auto pSurface = (IDirect3DSurface9*) gpD3DResources[pHandle];
+        const auto pSurface = (IDirect3DSurface9*) gpD3DResources.lookup(pHandle);
         // Now lock the rect so we can copy the data into it
         D3DLOCKED_RECT lockedRect;
         auto hresult = pSurface->LockRect(OUT & lockedRect, IN pRect, IN Flags);
@@ -2909,6 +3010,7 @@ void ProcessDeviceCommandQueue() {
           pData = new char[dwSize];
         }
         const auto hresult = pQuery->GetData(pData, dwSize, dwGetDataFlags);
+        IV6Amd::scale.query(pQuery, hresult, pData, dwSize);
 
         ServerMessage c(Commands::Bridge_Response, currentUID);
         c.send_data(hresult);
@@ -3478,6 +3580,7 @@ bool InitializeD3D() {
         missing[old] = true;
         continue;
       }
+      if (!IV6Amd::Subpixel::install(module)) Logger::warn("FSR: no sub-pixel movement with this DXVK.");
       IDirect3D9* const d3d = createD3D9((D3DC9) GetProcAddress(module, "Direct3DCreate9"));
       if (d3d && d3d->GetAdapterCount() != 0) {
         gpD3D = d3d;
@@ -3787,6 +3890,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
   ProcessDeviceCommandQueue();
   bSignalDone.store(true);
   moduleCmdProcessingThread.join();
+  IV6Amd::shutdownSR();      // NVIDIA's library goes before the runtime takes its own locks away
 
   if (!dumpLeakedObjects()) {
     bridge_util::Logger::debug("No leaked objects dicovered at Direct3D module eviction.");

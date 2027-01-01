@@ -102,7 +102,7 @@ public class CharacterSwitch : Script
         testPath = Path.Combine(Path.GetDirectoryName(dir), "switch_cs.txt");
         try { if (File.Exists(logPath) && new FileInfo(logPath).Length > 2000000) File.Delete(logPath); } catch { }
         ReadIni();
-        try { asiOk = CS_Version() >= 2; } catch (Exception ex) { asiOk = false; asiWhy = "Character Switch: CharacterSwitch.asi is not loaded. Put it next to GTAIV.exe (FusionFix or another ASI loader loads it)."; Log("CharacterSwitch.asi missing: " + ex.Message); }
+        try { int api = CS_Version(); asiOk = api >= 2; testBridge = api == 5; } catch (Exception ex) { asiOk = false; asiWhy = "Character Switch: CharacterSwitch.asi is not loaded. Put it next to GTAIV.exe (FusionFix or another ASI loader loads it)."; Log("CharacterSwitch.asi missing: " + ex.Message); }
         if (asiOk)
         {
             // (Nexus: "doesn't work." - on another game version the plugin switches itself off and the picker stayed silent)
@@ -405,12 +405,21 @@ public class CharacterSwitch : Script
     static Vector3 Lerp(Vector3 a, Vector3 b, float t) { return a + (b - a) * t; }
 
     // ------------------------------------------------------------------ rules
+    // A story may start between the picker and the point where the session
+    // is replaced. Recheck without testing player control during the camera cut.
+    static string StoryBlock()
+    {
+        if (Function.Call<bool>("GET_MISSION_FLAG")) return "can't switch during a mission";
+        if (Function.Call<bool>("IS_MINIGAME_IN_PROGRESS")) return "finish the activity first";
+        return null;
+    }
     string CannotSwitch()
     {
         if (!asiOk) return "CharacterSwitch.asi is missing";
         Ped p = Player.Character;
         if (p == null || !p.Exists() || p.isDead) return "not now";
-        if (Function.Call<bool>("GET_MISSION_FLAG")) return "can't switch during a mission";
+        string why = StoryBlock();
+        if (why != null) return why;
         if (BlockWhenWanted && Player.WantedLevel > 0) return "lose the cops first";
         if (!Player.CanControlCharacter) return "not now";
         return null;
@@ -573,6 +582,8 @@ public class CharacterSwitch : Script
                     // (the camera stays put: a moving one makes the path tracer smear the frame the still is taken from)
                     if (camCut && t >= 0.5f && CS_FxKind() == 0)      // the white has cleared: the asi keeps this view as the still that holds through the load; he is saved under it
                     {
+                        string abort = StoryBlock();
+                        if (abort != null) { Log("before save: " + abort); Recover(); Say(abort); break; }
                         CS_Fx(5); st = St.Whip; stT = real;
                         // behind the still the camera goes to where the new man's top-down will be: the new session's very first
                         // ray-traced frame is drawn from this camera and Remix can leave our picture out of it (x59-x66: one frame of
@@ -591,7 +602,7 @@ public class CharacterSwitch : Script
                     {
                         // (1.0.4, Nexus 181030944) the folder just written to is the game's own profile: make sure the new man's
                         // slot is seeded THERE (with several profile folders the first check may have used another one)
-                        string whyLoad = null; try { if (!EnsureSlot(pick, out whyLoad)) { } } catch (Exception ex) { whyLoad = ex.Message; }
+                        string whyLoad = StoryBlock(); try { if (whyLoad == null) EnsureSlot(pick, out whyLoad); } catch (Exception ex) { whyLoad = ex.Message; }
                         if (whyLoad != null) { Log("before the load: " + whyLoad); try { File.Delete(pendingPath); } catch { } CS_Fx(0); Recover(); Say("couldn't switch to " + Who[pick] + ": " + whyLoad); break; }
                         loadAsked = true;
                         // (the asi also spawns him straight at the spot: the game streams that area during its own load)
@@ -961,10 +972,26 @@ public class CharacterSwitch : Script
     }
 
     // test hook: lines in <game>\switch_cs.txt ("cs open <n>": picker on n for 2.5 s, "cs go <n>": switch to n)
+    [DllImport("CharacterSwitch.asi", CallingConvention = CallingConvention.Cdecl)]
+    static extern int CS_TakeTestLoad();
+    bool testBridge;
+    void CheckedTestLoad(int slot, int episode)
+    {
+        string why = (st != St.Idle || arr != null) ? "transition active" : CannotSwitch();
+        if (slot < 0 || slot > 12 || episode < -1 || episode > 2) why = "invalid slot or episode";
+        if (why != null) { Log("test: load refused: " + why); return; }
+        Log("test: loading slot " + slot + " episode " + episode);
+        CS_Load(slot, episode);
+    }
     double nextTest;
     void TestHook()
     {
         double r = Environment.TickCount / 1000.0; if (r < nextTest) return; nextTest = r + 0.3;
+        if (testBridge)
+        {
+            int req = CS_TakeTestLoad();
+            if (req > 0) { CheckedTestLoad((req & 255) - 1, (req >> 8) - 1); return; }
+        }
         string p = testPath; if (!Disk.There(p)) return;
         string all; try { all = File.ReadAllText(p); } catch { return; }
         if (all.IndexOf("cs ", StringComparison.Ordinal) < 0) return;
@@ -978,7 +1005,7 @@ public class CharacterSwitch : Script
             if (a[1] == "go" && a.Length > 2) { pick = int.Parse(a[2]); string why = CannotSwitch(); string w2; if (why == null && !EnsureSlot(pick, out w2)) why = w2; if (why != null) Say(why); else StartSwitch(r); }
             else if (a[1] == "scene" && a.Length > 2) { File.WriteAllText(Path.Combine(dir, "CharacterSwitch.forceact"), a[2]); Log("next arrival scene " + a[2]); }
             else if (a[1] == "save" && a.Length > 2) { CS_Save(int.Parse(a[2])); Log("test: saving to slot " + a[2]); }
-            else if (a[1] == "load" && a.Length > 2) { int le = a.Length > 3 ? int.Parse(a[3]) : me; Log("test: loading slot " + a[2] + " episode " + le); CS_Load(int.Parse(a[2]), le); }
+            else if (a[1] == "load" && a.Length > 2) { int le = a.Length > 3 ? int.Parse(a[3]) : me; CheckedTestLoad(int.Parse(a[2]), le); }
             else if (a[1] == "open") { OpenPicker(r); if (a.Length > 2) pick = int.Parse(a[2]); pickerTestUntil = r + 2.5; }
         }
         try { File.WriteAllText(p, keep); } catch { }

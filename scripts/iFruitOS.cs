@@ -190,7 +190,7 @@ public class iFruitOS : Script
     }
     static volatile bool carExitFx;      // (1207) F in a vehicle: the phone goes away first (the game cannot run its exit task while a script holds SCRIPT_IS_US
     static ushort carPadLast;           // (1207c) the pad's own exit button, so a controller player is not left stuck in the car eitherING_MOBILE_PHONE)
-    static volatile bool moveFx;      // (1207c) W/A/S/D pressed with the phone view up: the phone goes away first (GTA IV freezes him while its phone is out)
+    static volatile bool moveFx;      // (1207c) W/A/S/D request the corner display on foot
     static bool diWasCap;
     static readonly List<IntPtr> kbSelves = new List<IntPtr>();
     static int diStateCalls, diDataCalls; static IntPtr patchedVt;
@@ -444,7 +444,7 @@ public class iFruitOS : Script
     [DllImport("kernel32.dll")] static extern bool FlushInstructionCache(IntPtr p, IntPtr a, UIntPtr n);
     class VItem { public int kind; public string nat, key, s1, s2; public float x, y, w, h; public int n1, n2, n3, n4, r, g, b, a; }
     static List<VItem> vCur = new List<VItem>(), vLast = new List<VItem>();
-    static DateTime vLastTime = DateTime.MinValue;
+    static DateTime vLastTime = DateTime.MinValue, vFrameTime = DateTime.MinValue;
     static bool own, hideVanilla = true, hooksOk, hideAll;
     static IntPtr activeThread;
     static readonly Dictionary<int, int> rtOf = new Dictionary<int, int>();
@@ -537,7 +537,7 @@ public class iFruitOS : Script
                 {
                     orig(ctx);
                     int rt = Marshal.ReadInt32(args); rtOf[CurThread()] = rt;
-                    if (rt == phoneRid) { if (vCur.Count > 0) { vLast = vCur; vCur = new List<VItem>(); } vLastTime = DateTime.Now; GateSet(true); }      // (perf) the game's phone draws next: its draws must reach the mirror
+                    if (rt == phoneRid) { if (vCur.Count > 0) { vLast = vCur; vFrameTime = DateTime.Now; vCur = new List<VItem>(); } vLastTime = DateTime.Now; GateSet(true); }      // (perf) the game's phone draws next: its draws must reach the mirror
                     return;
                 }
                 if (col) { orig(ctx); if (PhoneDraw()) { tR = Marshal.ReadInt32(args); tG = Marshal.ReadInt32(args, 4); tB = Marshal.ReadInt32(args, 8); tA = Marshal.ReadInt32(args, 12); } return; }
@@ -593,7 +593,6 @@ public class iFruitOS : Script
                         o(ctx);
                         try { IntPtr a = Marshal.ReadIntPtr(ctx, 8); int n = Marshal.ReadInt32(ctx, 4); string l = "";
                               for (int i = 0; i < n && i < 4; i++) l += Marshal.ReadInt32(a, i * 4) + " ";
-                              if (n >= 3 && Marshal.ReadInt32(a, 0) == 1) { int[] fr = new int[64]; Marshal.Copy(new IntPtr(a.ToInt32() - 256), fr, 0, 64); hudFrame = fr; }      // (patch36o)
                               hudLast = l; hudArgsPtr = a.ToInt32(); if (txGpaS != 0) hudThreadPtr = Marshal.ReadInt32(TxP(txGpaS - 0xC)); hudCalls++; } catch { } }; })) hookInfo += "hud item hooked; ";
             }
             {   // (patch36q) TBoGT's own hand phone -> the GTA 6 one (CJ_MOBILE_HAND_1), with IV's hold
@@ -883,8 +882,8 @@ public class iFruitOS : Script
         bool any = false; foreach (VItem r in v.rows) if (r.key == "CP_OPT_PBOOK" || r.key == "CP_OPT_REPMENU" || r.key == "CP_OPT_MESSAGES" || r.key == "CP_OPT_ORGAN" || r.key == "CP_OPT_OPTIONS" || r.key == "CP_OPT_CAMERA") any = true;
         bool keypad = false; foreach (VItem it in items) if (it.kind == 3 && it.y > 0.7f) keypad = true;
         if (v.left == "" && v.right == "" && keypad) v.kind = "dial";
+        else if (IncomingKeys(v.left,v.right)) v.kind = "incoming";
         else if (v.left == "CP_NAV_MENU") v.kind = "idle";
-        else if (v.left == "CP_ANSWER" || v.right == "CP_NAV_IGNORE" || v.left == "CP_NAV_ANSWER") v.kind = "incoming";
         else if (v.left == "CP_NAV_HANG_UP" || v.right == "CP_NAV_HANG_UP") v.kind = "call";
         else if (any) v.kind = "mainmenu";
         else if (v.rows.Count > 0) v.kind = "list";
@@ -1394,10 +1393,52 @@ public class iFruitOS : Script
         }
         return screenPhoneIni == 1;
     }
+    // Moving a character should release only the close-up view, not
+    // send Back to the native phone (especially while a call is arriving).
+    bool walkScreen;
+    int walkActor;
+    static bool WalkAllowed(bool screen, bool mission, bool miniGame, bool controlled)
+    {
+        return screen && !mission && !miniGame && controlled;
+    }
+    void MoveWithPhone(Ped me)
+    {
+        bool allowed=false;
+        try {
+            allowed=WalkAllowed(ScreenPhoneOn(),Function.Call<bool>("GET_MISSION_FLAG"),
+                Function.Call<bool>("IS_MINIGAME_IN_PROGRESS"),
+                Function.Call<bool>("IS_PLAYER_SCRIPT_CONTROL_ON",Player));
+        } catch { }
+        if (!allowed) {
+            if (!CallUp()) { putAwayStart=DateTime.Now; leaving=false; }
+            return;
+        }
+        walkScreen=true;
+        walkActor=((GTA.@base.iHandleObject)me).Handle;
+        hhGrace=hhPossible=hhHide=false;
+        if(holdFrozen)ThawHold("walking");
+        HhKill();
+        Function.Call("SCRIPT_IS_USING_MOBILE_PHONE",false);
+        Log("walking: hand camera released, corner display active");
+    }
+    void WalkState()
+    {
+        if(!walkScreen)return;
+        Ped me=Player.Character;
+        if(mode==Mode.Off || leaving || putAwayStart!=DateTime.MinValue || camOn || scanOn ||
+           gameCamApp || shopCap || CallUp() || me==null || !me.Exists() || !me.isAlive ||
+           me.isInVehicle() || ((GTA.@base.iHandleObject)me).Handle!=walkActor ||
+           Function.Call<bool>("GET_MISSION_FLAG") || Function.Call<bool>("IS_MINIGAME_IN_PROGRESS") || !ScreenPhoneOn())
+        {
+            walkScreen=false;
+            Log("walking: corner display released");
+        }
+    }
     bool FootFlat()
     {
         if (!ScreenPhoneOn() || mode == Mode.Off || hhCam != 0) footWait = DateTime.MinValue;
         if (!ScreenPhoneOn() || mode == Mode.Off || hhCam != 0 || hhT > 0.05f || camOn || scanOn || gameCamApp || leaving || putAwayStart != DateTime.MinValue) return false;
+        if (walkScreen) return true;
         if (hhPossible && !phRetask) { footWait = DateTime.MinValue; return false; }      // the hand view is due, the game is only bringing the phone to his hand
         try { Ped me = Player.Character; if (me == null || !me.Exists() || me.isInVehicle()) { footWait = DateTime.MinValue; return false; } } catch { return false; }
         // (SP1: at take-out the screen phone came up for ~1 s before the hand view cut in) at once only when the hand view will
@@ -1434,9 +1475,16 @@ public class iFruitOS : Script
         catch { }
     }
     float flatL = -1f;
+    // A stationary car never latches the moving-car overlay. A ring, disabled
+    // handheld mode or missing hold clip also means no usable hand camera.
+    static bool VehicleScreen(bool latched, bool ringing, bool handheldOff, bool failedClip, bool screenOn)
+    {
+        return latched || (screenOn && (ringing || handheldOff || failedClip));
+    }
     void FlatPhoneDraw()
     {
-        bool on = carFlat && carFlatLatched && mode != Mode.Off && hhCam == 0 && !camOn && !scanOn;      // (patch38g: not under WAiNK's scanner)
+        bool on = mode != Mode.Off && hhCam == 0 && !camOn && !scanOn && !gameCamApp &&
+            VehicleScreen(carFlat && carFlatLatched, CallUp(), hhIni == 0, carClipFailed, ScreenPhoneOn());
         if (on) { try { Ped me = Player.Character; on = me != null && me.Exists() && me.isInVehicle(); } catch { on = false; } }
         bool foot = !on && FootFlat();
         if (foot != flatFoot) { flatFoot = foot; if (foot) Log("screen phone: on foot, no hand view - the GTA 6 phone on screen (true shape), the game's corner phone hidden"); }
@@ -7648,7 +7696,13 @@ public class iFruitOS : Script
     // (2026-12-11, Nexus "laggy") the dictionaries were given back 2 s after every put-away, so the next take-out loaded them
     // again: 5 frames of 10-19 ms each (PF2). Outdoors they now stay 25 s (a quick look at the map, then a call, costs one
     // load). Pool, bowling, darts, air hockey and the arcade are all indoors: inside, or with a minigame running, the old
-    // 2 s stands. TexHold = 0 in iFruitOS.ini gives the 2 s everywhere.
+    // short hold gives back unused dictionaries before activity scripts request theirs.
+    // TexHold = 0 still gives the original two seconds in ordinary free roam.
+    static float IdleTextureHold(float configured, bool inside, bool mission)
+    {
+        if (inside || mission) return .35f;
+        return configured < 2f ? 2f : configured;
+    }
     float texHoldIni = 25f; DateTime texHoldAt = DateTime.MinValue; float texHoldNow = 2f; int texHoldLogs;
     float TexHoldSeconds()
     {
@@ -7658,9 +7712,11 @@ public class iFruitOS : Script
         // outdoors); the room he stands in is the real test
         bool inside = true; int room = 0, mini = 0;
         try { GTA.Native.Pointer kp = typeof(int); Function.Call("GET_KEY_FOR_CHAR_IN_ROOM", Player.Character, kp); room = kp; mini = Function.Call<bool>("IS_MINIGAME_IN_PROGRESS") ? 1 : 0; inside = room != 0 || mini != 0; } catch { }
+        bool mission = false;
+        if (!inside) try { mission = Function.Call<bool>("GET_MISSION_FLAG"); } catch { }
         float was = texHoldNow;
-        texHoldNow = inside || texHoldIni < 2f ? 2f : texHoldIni;
-        if (texHoldNow != was && texHoldLogs++ < 30) Log("textures: kept " + texHoldNow + " s after a put-away (" + (mini != 0 ? "a minigame is on" : room != 0 ? "indoors, room " + room.ToString("X8") : texHoldIni < 2f ? "TexHold in iFruitOS.ini" : "outdoors") + ")");
+        texHoldNow = IdleTextureHold(texHoldIni, inside, mission);
+        if (texHoldNow != was && texHoldLogs++ < 30) Log("textures: kept " + texHoldNow + " s after a put-away (" + (mini != 0 ? "a minigame is on" : room != 0 ? "indoors, room " + room.ToString("X8") : mission ? "mission" : texHoldIni < 2f ? "TexHold in iFruitOS.ini" : "outdoors") + ")");
         return texHoldNow;
     }
 
@@ -9256,7 +9312,7 @@ public class iFruitOS : Script
         }
         dialWaiting=false;dialStart=DateTime.MinValue;
         mode = Mode.Home; vanillaDepth = 0; capEnter = false; ctSheet = false;
-        Function.Call("SCRIPT_IS_USING_MOBILE_PHONE", true);
+        Function.Call("SCRIPT_IS_USING_MOBILE_PHONE", !walkScreen);
     }
     // ---- (1209, report 8: 'can't exit the car after a call / after looking at the phone')
     DateTime carExitAt = DateTime.MinValue, takeOutAt = DateTime.MinValue, callIdleSince = DateTime.MinValue; bool callByGame, callExitSaid, stickArmed, exitWasSit, exitWasIn;
@@ -10661,6 +10717,12 @@ public class iFruitOS : Script
         tickNo++;
         int beforeDrawErrors=tickErrs;
         try { Tick2(); }
+        catch (InvalidPhoneTarget)
+        {
+            ClearSurface();
+            try { Function.Call("SET_TEXT_RENDER_ID", ScreenRid()); } catch { }
+            if ((tickNo & 63)==1) Log("phone target unavailable, deferred page draw");
+        }
         catch (Exception ex) { if (tickErrs++ < 6) Log("tick error: " + ex.ToString().Replace(Environment.NewLine, " | ")); }
         finally
         {
@@ -10920,7 +10982,7 @@ public class iFruitOS : Script
     bool hhUsed; DateTime hhPossAt = DateTime.MinValue;
     bool HhDue()
     {
-        if (hhIni != 1 || camOn) return false;
+        if (hhIni != 1 || camOn || walkScreen) return false;
         if (putAwayStart != DateTime.MinValue && mode != Mode.Off) return hhUsed;
         if (!hhPossible) return false;
         return phMissSince == DateTime.MinValue || (DateTime.Now - phMissSince).TotalSeconds < 2.0;
@@ -10950,7 +11012,7 @@ public class iFruitOS : Script
         if ((DateTime.Now - camOffAt).TotalSeconds < 0.8) return false;      // back from the camera: let him lower the phone first
         if (mode != Mode.Vanilla && gameCamApp) { gameCamApp = false; Log("game camera: closed - the phone view is ours again"); }
         if (gameCamApp) return false;      // (w1646) the game's camera: its own view
-        if (hhIni == 0 || mode == Mode.Off || camOn || leaving || putAwayStart != DateTime.MinValue) return false;
+        if (walkScreen || hhIni == 0 || mode == Mode.Off || camOn || leaving || putAwayStart != DateTime.MinValue) return false;
         if (me == null || !me.Exists()) return false;      // (patch36r: in a vehicle too - GTA 6 opens the phone first person in the car)
         try { if (Function.Call<bool>("IS_MINIGAME_IN_PROGRESS")) { if (!hhMiniSaid) { hhMiniSaid = true; Log("handheld view: a minigame runs its own camera - the corner phone"); } return false; } } catch { }      // (1.2.3, the bowling-date freeze: our view's ACTIVATE_SCRIPTED_CAMS false switched the bowling camera off)
         try { if (me.isInVehicle() && (CarFlatNow(me) || !carHeld || carNoEye)) return false; } catch { }      // (patch37z)      // (patch37x: a bike / no hold clip in a vehicle - the flat phone, never one held up without a hand)
@@ -11329,7 +11391,7 @@ public class iFruitOS : Script
         if (ntOn && !ntBroken && !pageDrawn && !ntBlock && mode != Mode.Off && (launchKey != null || (DateTime.Now - launchT).TotalSeconds < 1.5))
         {   // (patch33q / 33r) a launch frame with nothing of ours: hold the page colour, never the game's white screen
             int nr = fbR, ng = fbG, nb = fbB; if (nr + ng + nb == 0) { nr = 232; ng = 230; nb = 236; } Pop(ref nr, ref ng, ref nb);
-            try { GTA.Native.Pointer rid = typeof(int); Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid); Function.Call("SET_TEXT_RENDER_ID", (int)rid); HalfRects(nr, ng, nb); Function.Call("SET_TEXT_RENDER_ID", phoneRid); } catch { }
+            Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget()); HalfRects(nr, ng, nb);
         }
         NtSend0();
     }
@@ -11915,11 +11977,68 @@ public class iFruitOS : Script
         }
         SetGameInput(true);
     }
+    static bool IncomingKeys(string left,string right)
+    {
+        return left=="CP_ANSWER" || left=="CP_NAV_ANSWER" || right=="CP_NAV_IGNORE";
+    }
+    static bool RingFrame(List<VItem> items, double age)
+    {
+        // Only the current softkey row counts. A stale call on a reused phone
+        // render target must never take over a later manual take-out.
+        if(age<0 || age>=.4)return false;
+        string left=null, right=null;
+        foreach(VItem item in items) {
+            if(item.kind!=1 || Math.Abs(item.y-.5785f)>=.012f)continue;
+            if(item.x<.4f)left=item.key; else right=item.key;
+        }
+        return IncomingKeys(left,right);
+    }
+    List<VItem> checkedRing;
+    void IncomingFirst()
+    {
+        if(!hooksOk || camOn || scanOn || shopCap || gameCamApp)return;
+        List<VItem> frame=vLast;
+        if(frame==checkedRing)return;
+        checkedRing=frame;
+        if(!RingFrame(frame,(DateTime.Now-vFrameTime).TotalSeconds))return;
+        if(mode==Mode.Vanilla && lastV!=null && lastV.kind=="incoming" &&
+           !leaving && putAwayStart==DateTime.MinValue && keyQueue.Count==0)return;
+        // Release any already injected key. Never send the pending Back/Enter
+        // from a previous page to the game's newly arrived answer screen.
+        if(keyDown && keyQueue.Count!=0){ keyDownAt=DateTime.MinValue; PressQueued(); }
+        keyQueue.Clear(); CancelDigits(); dialDigits=false;
+        lock(capQ)capQ.Clear();
+        moveFx=stickArmed=leaving=hideAll=false;
+        putAwayStart=carExitAt=toWatchAt=wkHoldFrom=DateTime.MinValue;
+        launchKey=relaunchKey=pendingOwnApp=null;
+        ring6=0; callFor=wuFor=cheatNum=null; dialWaiting=false; dialStart=DateTime.MinValue;
+        capEnter=capExtra=capMaps=capHomePages=digitMenu=false;
+        if(mode==Mode.Off) {
+            callByGame=(DateTime.Now-takeOutAt).TotalSeconds>1.5;
+            callIdleSince=DateTime.MinValue; poseSince=DateTime.Now; hhUsed=false;
+        }
+        mode=Mode.Vanilla; lastV=Classify(frame);
+        SetGameInput(true);
+        if(holdFrozen)ThawHold("incoming");
+        if(hhCam!=0)HhKill();
+        hhPossible=hhGrace=hhHide=false;
+        try { Function.Call("SCRIPT_IS_USING_MOBILE_PHONE",false); } catch { }
+        Log("game phone: incoming before input and camera");
+    }
+    bool StowForWalk(Ped me)
+    {
+        // A movement key while driving steers the vehicle. During a phone
+        // call Back would decline the call, and text fields own WASD.
+        return hhCam!=0 && mode!=Mode.Off && !camOn && !scanOn && !capExtra && !vinActive &&
+            putAwayStart==DateTime.MinValue && me!=null && me.Exists() && !me.isInVehicle() && !CallUp();
+    }
     void Tick2()
     {
+        IncomingFirst();
+        WalkState();
         if(TrainerBusy() && !shopCap && !camOn && !scanOn && !CallUp()) { YieldPhone(); return; }
         try { DialWatch(); } catch { }
-        try { GTA.Native.Pointer prr = typeof(int); Function.Call("GET_MOBILE_PHONE_RENDER_ID", prr); int pv = prr; if (pv > 0 && pv < 256 && pv != phoneRid) { Log("phone render id " + pv + " (was " + phoneRid + ")"); phoneRid = pv; } } catch { }
+        try { GTA.Native.Pointer prr = typeof(int); Function.Call("GET_MOBILE_PHONE_RENDER_ID", prr); int pv = prr; if (pv != phoneRid && PhoneTargetValid(pv,ScreenRid())) { Log("phone render id " + pv + " (was " + phoneRid + ")"); phoneRid = pv; } } catch { }
         { int r = ScreenRid(); if (r == 8 && ridPtr == 0 && screenRid == -999) { ProbeScreenRid(); } else if (r != screenRid) { Log("screen render id " + r + (screenRid != -999 ? " (was " + screenRid + ")" : "")); screenRid = r; } }   // live: a load can rebuild the viewports
         if (saveAt != DateTime.MinValue && DateTime.Now > saveAt)
         {
@@ -12034,15 +12153,12 @@ public class iFruitOS : Script
             }
             else if ((fresh & 0x8000) != 0 && !capMaps && m2 != null && m2.Exists() && m2.isInVehicle() && mode != Mode.Off && putAwayStart != DateTime.MinValue && carExitAt == DateTime.MinValue && !CallUp())
             { carExitAt = DateTime.Now; Log("car exit (pad Y) while the phone goes away: kept - he gets out once it is away"); }      // (1.2, Nexus)
-            // (1209, B7 / A4 'can't move, the camera is fixed down') the keyboard's W/A/S/D already put the phone away; a controller
-            // player walks with the LEFT STICK, which the phone never read - he stood frozen under the phone view. A real push of the
-            // stick (past 22000 of 32767) after it has been let go since the view came up (under 9000: a resting stick that drifts,
-            // or one still held from walking into the take-out, does not count) now does the same. On foot only (it steers a car).
+            // Require a fresh push, not a held stick or drift at take-out.
             int lm = padOk ? Math.Max(Math.Abs((int)ps.pad.lx), Math.Abs((int)ps.pad.ly)) : 0;
-            bool footView = m2 != null && m2.Exists() && !m2.isInVehicle() && hhCam != 0 && !camOn && !capExtra && mode != Mode.Off && putAwayStart == DateTime.MinValue;
+            bool footView = padOk && StowForWalk(m2);
             if (!footView || !padOk) stickArmed = false;
             else if (lm < 9000) stickArmed = true;
-            else if (stickArmed && lm > 22000) { stickArmed = false; putAwayStart = DateTime.Now; leaving = false; Log("handheld: the left stick pushed (" + lm + ") with the phone up - the phone goes away first"); }
+            else if (stickArmed && lm > 22000) { stickArmed=false; MoveWithPhone(m2); }
         }
         catch { }
         // (1210, Nexus P3 / P4 / P5 "can't get out of the car with the phone") ANY exit the game starts with the phone up - a pad
@@ -12062,17 +12178,14 @@ public class iFruitOS : Script
             }
         }
         catch { }
-        // (1207c, bug 1187744: 'when i draw the phone, i cant move') GTA IV freezes movement for as long as its own
-        // phone is out, so with our view up he stood still under a still camera. GTA 6 lets him walk; until we own the
-        // hold ourselves, the safe answer is that trying to walk puts the phone away instead of trapping him.
         if (moveFx)
         {
             moveFx = false;
             try
             {
                 Ped m1 = Player.Character;
-                if (m1 != null && m1.Exists() && !m1.isInVehicle() && hhCam != 0 && !camOn && mode != Mode.Off && putAwayStart == DateTime.MinValue)
-                { putAwayStart = DateTime.Now; leaving = false; Log("handheld: a movement key with the phone up - the phone goes away first"); }
+                if (StowForWalk(m1))
+                { MoveWithPhone(m1); }
             }
             catch { }
         }
@@ -12110,8 +12223,15 @@ public class iFruitOS : Script
         if (!up)
         {
             if (mode != Mode.Off) { Function.Call("SCRIPT_IS_USING_MOBILE_PHONE", false); SetGameInput(true); mode = Mode.Off; dialWaiting=false;dialStart=DateTime.MinValue;launchKey = null; pendingOwnApp = null; ring6 = 0; ctSheet = false; capEnter = false; cgSheet = false; callFor = null; Log("phone away"); callByGame = false; callIdleSince = DateTime.MinValue; CarExitAfterAway(); }
-            if (mode == Mode.Off && !camOn && keyQueue.Count == 0 && txds.Count > 0 && galBuilding < 0 && (DateTime.Now - scrNotifAt).TotalSeconds > 6)
-            { if (offSince == DateTime.MinValue) offSince = DateTime.Now; else if ((DateTime.Now - offSince).TotalSeconds > TexHoldSeconds()) { offSince = DateTime.MinValue; TexturesTrim(); } }      // (1209 P2: what is still drawn stays)
+            if (mode == Mode.Off && !camOn && keyQueue.Count == 0 && txds.Count > 0 && galBuilding < 0)
+            {
+                // A notice may still be drawing. TexturesTrim preserves every handle
+                // used in either of the last two frames and its parent dictionary.
+                float hold = TexHoldSeconds();
+                if (hold >= 2f && (DateTime.Now - scrNotifAt).TotalSeconds <= 6) offSince = DateTime.MinValue;
+                else if (offSince == DateTime.MinValue) offSince = DateTime.Now;
+                else if ((DateTime.Now - offSince).TotalSeconds > hold) { offSince = DateTime.MinValue; TexturesTrim(); }
+            }      // (1209 P2: what is still drawn stays)
             else offSince = DateTime.MinValue;
             return;
         }
@@ -12259,9 +12379,7 @@ public class iFruitOS : Script
 
     void DrawHome()
     {
-        GTA.Native.Pointer rid = typeof(int);
-        Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid);
-        Function.Call("SET_TEXT_RENDER_ID", (int)rid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
 
         Function.Call("DRAW_SPRITE", T(wallIdx == 0 ? "WALL_HOME" : "WALL_" + wallIdx), 0.5f, 0.5f, 1.0f, 1.0f, 0.0f, TCR, TCG, TCB, 255);
 
@@ -12289,7 +12407,7 @@ public class iFruitOS : Script
         for (int i = 0; i < DOCK.Length; i++) Spr("IC_" + Cap(DOCK[i]), COLS_X[i], DOCK_Y, sel == 16 + i ? ICON * 1.08f : ICON, 255);
         Spr("HOMEBAR", 0.5f, 0.982f, 0.40f, 255);
 
-        Function.Call("SET_TEXT_RENDER_ID", phoneRid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
     }
 
 
@@ -12302,7 +12420,7 @@ public class iFruitOS : Script
     {
         if (!band6 || !Gta6Home()) return;
         band6 = false; UiScale(false);
-        BeginRT0(); Bands6(); Function.Call("SET_TEXT_RENDER_ID", phoneRid);
+        BeginRT0(); Bands6(); Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
     }
     static float dX;
     static float NX(float x) { return (x + dX) / PW; }
@@ -12379,7 +12497,21 @@ public class iFruitOS : Script
         if (texFlush) { int nf = Evict(tex.Count); texFlush = false; Log("textures flushed for the game's phone: " + nf); }
         else if (mode == Mode.Vanilla && tex.Count > 20) Evict(tex.Count - 20);
     }
-    void BeginRT0() { TexHeadroom(); GTA.Native.Pointer rid = typeof(int); Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid); Function.Call("SET_TEXT_RENDER_ID", (int)rid); }
+    sealed class InvalidPhoneTarget : Exception { }
+    static bool PhoneTargetValid(int target,int screen)
+    {
+        return target>0 && target<256 && target!=screen;
+    }
+    static int ReadPhoneTarget()
+    {
+        GTA.Native.Pointer p=typeof(int);
+        Function.Call("GET_MOBILE_PHONE_RENDER_ID",p);
+        int id=(int)p;
+        if(!PhoneTargetValid(id,ScreenRid()))throw new InvalidPhoneTarget();
+        phoneRid=id;
+        return id;
+    }
+    void BeginRT0() { TexHeadroom(); Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget()); }
     // (1207b, bug 1187178 item 3) the frame ends on the SCREEN's render id, never on the phone texture: whatever
     // draws after us (the game's script render targets - a TV, the darts board - and the native HUD) used to land
     // in the phone's texture and be shown instead of their own
@@ -16196,15 +16328,13 @@ public class iFruitOS : Script
         catch { }
     }
     // ---- notification banner: a text arrived (the game's SET_PHONE_HUD_ITEM, hooked) or the test file <game>\phone_text_test.txt
-    // ---- (patch36f) the text that arrived: its sender and words from the script globals (see patch36f.py)
+    // Only use script snapshots when explicitly tracing for QA.
     [StructLayout(LayoutKind.Sequential)] struct TxMbi { public IntPtr Base, AllocBase; public uint AllocProt; public IntPtr Size; public uint State, Prot, Type; }
     [DllImport("kernel32.dll", EntryPoint = "VirtualQuery")] static extern IntPtr TxVQ(IntPtr a, out TxMbi b, IntPtr len);
     static long TxU(IntPtr p) { return (long)(uint)p.ToInt32(); }
     static IntPtr TxP(long v) { return new IntPtr(unchecked((int)(uint)v)); }
     IntPtr txG = IntPtr.Zero; int txN; bool txBad; long txGpa; int[] txS0, txS1, txL0, txL1, txCur; DateTime txS0At = DateTime.MinValue, txL0At = DateTime.MinValue;
-    readonly Dictionary<int, bool> txLab = new Dictionary<int, bool>();
-    readonly List<int[]> txPend = new List<int[]>(); readonly List<DateTime> txPendAt = new List<DateTime>(); readonly List<DateTime> txDeliv = new List<DateTime>();      // (patch36l: when it left its slot)      // (patch36h) texts waiting for delivery
-    string txName = "", txBody = "", txKey = "", txTestKey = ""; string txStartName; DateTime txStartAt;
+    string txTestKey = ""; string txStartName; DateTime txStartAt;
     static bool TxReadable(long a, long len)
     {   // committed, readable, no guard page over the whole range (a bad read would end the script: .NET can't catch it)
         long end = a + len; int sz = Marshal.SizeOf(typeof(TxMbi));
@@ -16257,7 +16387,7 @@ public class iFruitOS : Script
         if (!TxSame()) return;
         try
         {
-            if ((now - txS0At).TotalSeconds >= 2.0) { int[] t = txS1 ?? new int[txN]; txS1 = txS0; Marshal.Copy(txG, t, 0, txN); txS0 = t; txS0At = now; if (txS1 != null) TxWatch(txS1, txS0); }
+            if ((now - txS0At).TotalSeconds >= 2.0) { int[] t = txS1 ?? new int[txN]; txS1 = txS0; Marshal.Copy(txG, t, 0, txN); txS0 = t; txS0At = now; }
             if ((now - txL0At).TotalSeconds >= 20.0) { int[] t = txL1 ?? new int[txN]; txL1 = txL0; Marshal.Copy(txG, t, 0, txN); txL0 = t; txL0At = now; }
         }
         catch (Exception ex) { txBad = true; Log("texts: copy failed - " + ex.Message); }
@@ -16269,104 +16399,6 @@ public class iFruitOS : Script
     static string TxWords(string key)
     {   // the game's text for a label, uncached (episodes share keys); "" when there is none
         try { string t = Ru(Function.Call<string>("GET_STRING_FROM_TEXT_FILE", key)); return t != null && t != key && t.Length > 0 && !t.StartsWith("NULL") ? t : ""; } catch { return ""; }
-    }
-    bool TxReal(int A, int B)
-    {   // a text of the game's, not a developer placeholder
-        if (A < 0 || A > 120 || B < 0 || B > 999 || (A | B) == 0 || !TxLabel(A, B)) return false;
-        string low = (TxWords(TxNameKey(A)) + " " + TxWords(TxKeyOf(A, B))).ToLowerInvariant();
-        return !low.Contains("placeholder") && !low.Contains("temp name") && !low.Contains("dummy");
-    }
-    void TxWatch(int[] o, int[] c)
-    {
-        for (int q = 0; q < txPend.Count; q++)
-        {   // (patch36l) a queued text's slot changed: the game took it (delivered)
-            int[] p = txPend[q]; int i = p[2]; if (i < 2 || i >= txN || txDeliv[q] != DateTime.MinValue) continue;
-            if (c[i] != p[1] || c[i - 2] != p[0])
-            {
-                txDeliv[q] = DateTime.Now;
-                Log("texts: " + TxKeyOf(p[0], p[1]) + " left its slot (sender " + c[i - 2] + ", flag " + o[i - 1] + " -> " + c[i - 1] + ", number " + p[1] + " -> " + c[i] + ")");
-            }
-            else if (o[i - 1] != c[i - 1] || o[i + 1] != c[i + 1]) Log("texts: " + TxKeyOf(p[0], p[1]) + " slot: flag " + o[i - 1] + " -> " + c[i - 1] + ", time " + o[i + 1] + " -> " + c[i + 1]);
-        }   // (patch36h) a delivery slot filled since the last copy: sender, flag, number (-1 before)
-        for (int i = 2; i < txN; i++)
-        {
-            if (o[i] != -1 || c[i] < 0 || c[i] > 999) continue;
-            int A = c[i - 2], B = c[i]; if (!TxReal(A, B)) continue;
-            bool dup = false; foreach (int[] p in txPend) if (p[2] == i && p[1] == B && p[0] == A) dup = true; if (dup) continue;
-            txPend.Add(new int[] { A, B, i }); txPendAt.Add(DateTime.Now); txDeliv.Add(DateTime.MinValue); if (txPend.Count > 8) { txPend.RemoveAt(0); txPendAt.RemoveAt(0); txDeliv.RemoveAt(0); }
-            Log("texts: a text waits for delivery: " + TxKeyOf(A, B) + " (globals " + (i - 2) + "/" + i + ")");
-        }
-    }
-    bool TxLabel(int a, int b)
-    {
-        int k = Ep() * 1000000 + a * 1000 + b; bool ok;
-        if (txLab.TryGetValue(k, out ok)) return ok;
-        try { ok = Function.Call<bool>("DOES_TEXT_LABEL_EXIST", TxKeyOf(a, b)); } catch { ok = false; }
-        txLab[k] = ok; return ok;
-    }
-    int TxRun(int[] c, int sa, int sb)
-    {   // other texts around it at one step (the inbox): the most found for any step 1..12
-        int best = 0;
-        for (int st = 1; st <= 12; st++)
-        {
-            int n = 0;
-            for (int k = -4; k <= 4; k++)
-            {
-                if (k == 0) continue; int i = sa + k * st, j = sb + k * st; if (i < 0 || j < 0 || i >= txN || j >= txN || i == sb || j == sa) continue;
-                if (c[i] >= 0 && c[i] <= 120 && c[j] >= 0 && c[j] <= 999 && (c[i] | c[j]) != 0 && TxLabel(c[i], c[j])) n++;
-            }
-            if (n > best) best = n;
-        }
-        return Math.Min(best, 6);
-    }
-    bool TxPairIn(int[] o, int A, int B, int d)
-    {
-        for (int k = Math.Max(0, -d); k < txN && k + d < txN; k++) if (o[k] == A && o[k + d] == B) return true;
-        return false;
-    }
-    class TxCand { public int sa, sb, A, B, sc; }
-    bool TxDiff(int[] o, int[] c, string age, List<TxCand> all)
-    {
-        int changed = 0; List<TxCand> cs = new List<TxCand>();
-        for (int i = 0; i < txN; i++)
-        {
-            if (o[i] == c[i]) continue;
-            if (++changed > 4000) break;
-            int B = c[i]; if (B < 0 || B > 999) continue;      // the text's number changed (its sender may stay, e.g. 0 = Roman)
-            for (int d = -64; d <= 64; d++)
-            {
-                if (d == 0) continue; int j = i + d; if (j < 0 || j >= txN) continue; int A = c[j]; if (A < 0 || A > 120 || (A | B) == 0) continue;
-                if (!TxLabel(A, B)) continue;
-                TxCand t = new TxCand(); t.sa = j; t.sb = i; t.A = A; t.B = B;
-                t.sc = 1 + (o[j] != c[j] ? 2 : 0) + 3 * TxRun(c, j, i) - Math.Abs(d) / 16 + (d == -2 && o[i] == -1 ? 20 : 0);      // (patch36h: the delivery record)
-                cs.Add(t);
-            }
-        }
-        if (cs.Count == 0) { Log("texts: nothing new against the " + age + " copy (" + changed + " changed)"); return false; }
-        cs.Sort(delegate (TxCand x, TxCand y) { return y.sc.CompareTo(x.sc); });
-        for (int i = 0; i < cs.Count && i < 16; i++) if (!TxPairIn(o, cs[i].A, cs[i].B, cs[i].sb - cs[i].sa)) cs[i].sc += 4;      // new to the globals (an old text that moved keeps its pair)
-        cs.Sort(delegate (TxCand x, TxCand y) { return y.sc.CompareTo(x.sc); });
-        System.Text.StringBuilder sbl = new System.Text.StringBuilder();
-        for (int i = 0; i < cs.Count && i < 8; i++) sbl.Append(" [" + cs[i].sa + "/" + cs[i].sb + " " + TxKeyOf(cs[i].A, cs[i].B) + " " + cs[i].sc + "]");
-        Log("texts: " + changed + " changed against the " + age + " copy, " + cs.Count + " labels:" + sbl);
-        foreach (TxCand t in cs) { bool dup = false; foreach (TxCand u in all) if (u.sa == t.sa && u.sb == t.sb && u.A == t.A && u.B == t.B) { if (t.sc > u.sc) u.sc = t.sc; dup = true; break; } if (!dup) all.Add(t); }
-        return true;
-    }
-    bool TxPick(List<TxCand> all)
-    {   // (patch36g) the best of every copy's candidates, never a developer placeholder
-        all.Sort(delegate (TxCand x, TxCand y) { return y.sc.CompareTo(x.sc); });
-        foreach (TxCand b0 in all)
-        {
-            string key = TxKeyOf(b0.A, b0.B);
-            string nm = Clean(TxWords(TxNameKey(b0.A))), body = Clean(TxWords(key)).Replace("\n", " ").Replace("  ", " ").Trim();
-            string low = (nm + " " + body).ToLowerInvariant();
-            if (body.Length == 0 || body == key || low.Contains("placeholder") || low.Contains("temp name") || low.Contains("dummy")) continue;
-            txKey = key; txName = nm; txBody = body;
-            Log("texts: the new text is " + txKey + " (globals " + b0.sa + "/" + b0.sb + ", score " + b0.sc + "): " + txName + " - " + txBody);
-            return true;
-        }
-        Log("texts: no real text among " + all.Count + " labels");
-        return false;
     }
     void TxDump(int[][] olds)
     {   // (patch36g, test only) <game>\phone_text_dump.txt: the globals now and the copies, raw, to phone\dumps
@@ -16385,59 +16417,13 @@ public class iFruitOS : Script
         }
         catch (Exception ex) { Log("texts: dump failed - " + ex.Message); }
     }
-    bool TxFind()
-    {
-        txName = ""; txBody = ""; txKey = "";
-        for (int q = 0; q < txPend.Count; q++)
-        {   // (patch36l) the oldest queued text the game has delivered (its slot changed - now or in the last 2 minutes)
-            int[] p = txPend[q]; int i = p[2];
-            bool now = false; try { now = i >= 2 && i < txN && (Marshal.ReadInt32(txG, i * 4) != p[1] || Marshal.ReadInt32(txG, (i - 2) * 4) != p[0]); } catch { }
-            bool recent = txDeliv[q] != DateTime.MinValue && (DateTime.Now - txDeliv[q]).TotalSeconds < 120;
-            if ((DateTime.Now - txPendAt[q]).TotalMinutes > 30 || (txDeliv[q] != DateTime.MinValue && !recent)) { txPend.RemoveAt(q); txPendAt.RemoveAt(q); txDeliv.RemoveAt(q); q--; continue; }
-            if (!now && !recent) continue;      // still queued: this envelope is for another text
-            txPend.RemoveAt(q); txPendAt.RemoveAt(q); txDeliv.RemoveAt(q);
-            txKey = TxKeyOf(p[0], p[1]); txName = Clean(TxWords(TxNameKey(p[0])));
-            txBody = Clean(TxWords(txKey)).Replace("\n", " ").Replace("  ", " ").Trim();
-            Log("texts: the new text is " + txKey + " (delivered from its slot): " + txName + " - " + txBody);
-            if (txBody.Length > 0) return true;
-        }
-        int[] fr = hudFrame; hudFrame = null;
-        if (fr != null)
-        {   // (patch36o) the phone script's values for this text, nearest the arguments first
-            for (int j = 62; j >= 0; j--)
-            {
-                int A = fr[j], B = fr[j + 1]; if (B < 1 || !TxReal(A, B)) continue;      // (texts count from 1: the _0 labels are placeholders)
-                txKey = TxKeyOf(A, B); txName = Clean(TxWords(TxNameKey(A))); txBody = Clean(TxWords(txKey)).Replace("\n", " ").Replace("  ", " ").Trim();
-                Log("texts: the envelope's text is " + txKey + " (" + (64 - j) + " ints below its arguments): " + txName + " - " + txBody);
-                if (txBody.Length > 0) return true;
-            }
-            System.Text.StringBuilder fs = new System.Text.StringBuilder(); for (int j = 40; j < 64; j++) fs.Append(" " + fr[j]);
-            Log("texts: no text in the envelope's frame:" + fs);
-        }
-        if (txPend.Count > 0) Log("texts: " + txPend.Count + " text(s) still queued - this envelope is another text: the plain card");
-        if (TxInit()) return false;      // (patch36l: no guessing from a globals comparison)
-        if (!TxInit() || txS0 == null) { Log("texts: no globals copy yet"); return false; }
-        try
-        {
-            if (!TxSame() || txS0 == null) return false;
-            if (txCur == null) txCur = new int[txN];
-            Marshal.Copy(txG, txCur, 0, txN);
-            int[][] olds = { txS0, txS1, txL0, txL1 }; string[] nm = { "2 s", "4 s", "20 s", "40 s" };
-            TxDump(olds);
-            List<TxCand> all = new List<TxCand>();
-            for (int i = 0; i < olds.Length; i++) if (olds[i] != null) TxDiff(olds[i], txCur, nm[i], all);
-            return all.Count > 0 && TxPick(all);
-        }
-        catch (Exception ex) { Log("texts: read failed - " + ex.Message); }
-        return false;
-    }
     static string TxHead(string who)
     {   // the sender's head in VIMinimap's atlas (tools\add_heads.py: hd_<name> from AV_<NAME>)
         string av = AvatarOf(who); return av != null && av.StartsWith("AV_") ? "hd_" + av.Substring(3).ToLowerInvariant() : null;
     }
     internal static volatile int hudCalls; internal static volatile string hudLast = "";
     internal static volatile bool pmSwapped; internal static volatile int pmSwaps, pmOffSkips;      // (patch36q)
-    internal static volatile int hudArgsPtr, hudThreadPtr; static long txGpaS; internal static volatile int[] hudFrame;      // (patch36o) the 64 ints below the envelope's arguments      // (patch36n, research)
+    internal static volatile int hudArgsPtr, hudThreadPtr; static long txGpaS;
     void TxStackDump()
     {
         try
@@ -16481,7 +16467,9 @@ public class iFruitOS : Script
                 int ia; if (us > 0 && int.TryParse(sa, out ia)) { who = Clean(TxWords(TxNameKey(ia))); what = Clean(TxWords(k0)).Replace("\n", " ").Replace("  ", " ").Trim(); }
                 Log("texts: test " + k0 + " (episode " + Ep() + "): " + who + " - " + what); txTestKey = "";
             }
-            else if (TxFind()) { who = txName; what = txBody; }
+            // The HUD signals delivery without an authoritative message ID.
+            // Only the actual inbox can identify the sender and message.
+            else if (why == "game text (hud item)") Log("texts: plain notification until inbox opens");
         }
         nAlarm = why == "alarm";
         string head = who.Length > 0 ? TxHead(who) : null;
@@ -16513,16 +16501,17 @@ public class iFruitOS : Script
         int hs = Handset();
         if (hs != 0) HandsetScreenCard(hs, k);
         else Scr("NOTIF_MSG", 0.97f - w / 2f, y, w, h, (int)(255 * Math.Min(1f, k * 1.5f)));
-        Function.Call("SET_TEXT_RENDER_ID", phoneRid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
     }
     void NotifTick()
     {
         if (ruNote != null) { Log(ruNote); ruNote = null; }
-        TxSnapTick(); Sec("n.snap");      // (patch36f)
+
         if (hudCalls != hudSeen) { hudSeen = hudCalls; Log("phone hud item: " + hudLast); TxStackDump(); string[] ha = hudLast.Trim().Split(' '); if (ha.Length >= 3 && ha[0] == "1" && ha[2] == "1") Notify("game text (hud item)"); }
         if (DateTime.Now > notifCheckAt)
         {
             notifCheckAt = DateTime.Now.AddMilliseconds(500); Sec("n.hud");
+            if (FExists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone_text_trace.flag"))) TxSnapTick();
             string f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone_text_test.txt");
             try { if (FExists(f)) { string tk = ""; try { tk = File.ReadAllText(f).Trim(); } catch { } File.Delete(f); txTestKey = tk; Notify("test text"); } } catch { }
             try
@@ -17010,7 +16999,7 @@ public class iFruitOS : Script
             if (ic > 0) Function.Call("DRAW_SPRITE", ic, 0.10f, 0.52f, 0.06f, 0.105f, 0.0f, 255, 255, 255, 255);
             for (int i = 0; i < 3; i++) if (dbgTex[i] > 0) Function.Call("DRAW_SPRITE", dbgTex[i], 0.05f + 0.07f * i, 0.66f, 0.06f, 0.105f, 0.0f, 255, 255, 255, 255);
         }
-        finally { GTA.Native.Pointer rid = typeof(int); Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid); Function.Call("SET_TEXT_RENDER_ID", (int)rid); }
+        finally { Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget()); }
     }
     void DarkPage() { Disp6(); Bg(0, 0, 0); }
     // (patch34i) round a square photo's corners: the mask in the colour behind it
@@ -17788,16 +17777,16 @@ public class iFruitOS : Script
     }
     void DrawSettings6()
     {
-        GTA.Native.Pointer rid = typeof(int); Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid); Function.Call("SET_TEXT_RENDER_ID", (int)rid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
         UiScale(false);
         G6Page();
-        if (st6Wall) { DrawWall6(); Function.Call("SET_TEXT_RENDER_ID", phoneRid); return; }
+        if (st6Wall) { DrawWall6(); Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget()); return; }
         OptLoad(false);      // (patch38l)
         { string st = St6State(); if (st != st6Last) { st6Last = st; Log("settings page: " + st); } }      // (patch38m)
-        if (plugOpen >= 0) { if (plugOpen < optPlugs.Count) DrawOpt6(plugOpen); else if (optPlugs.Count == 0 && plugOpen < PLUG.Length) DrawPlugin6(PLUG[plugOpen]); else plugOpen = -1; Function.Call("SET_TEXT_RENDER_ID", phoneRid); return; }
+        if (plugOpen >= 0) { if (plugOpen < optPlugs.Count) DrawOpt6(plugOpen); else if (optPlugs.Count == 0 && plugOpen < PLUG.Length) DrawPlugin6(PLUG[plugOpen]); else plugOpen = -1; Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget()); return; }
         if (plugSel < 0 && (stSel == 0 || Array.IndexOf(ST6_ROWS, stSel) < 0)) stSel = ST6_ROWS[1];      // GTA 6: the profile is not a row
         int np = optPlugs.Count > 0 ? optPlugs.Count : PLUG.Length; if (plugSel >= np) plugSel = np - 1;      // (patch38l) the list scrolls
-        if(skin!=0){SkinOptions(np);Function.Call("SET_TEXT_RENDER_ID",phoneRid);return;}
+        if(skin!=0){SkinOptions(np);Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());return;}
         float listTop = 137f + (ST6_ROWS.Length - 1) * 63f + 48f, listEnd = listTop + np * 63f;
         float sTarget = plugSel >= 0 ? Math.Max(0f, Math.Min(listTop + plugSel * 63f + 46f + 80f - PH, listEnd + 10f - PH)) : 0f;
         float sc = Glide(sTarget, 63f, PH, listEnd);
@@ -17828,14 +17817,12 @@ public class iFruitOS : Script
         Text(ManName(), 110f, 48f, 24f, 's', 34, 32, 40, 255, 0, PW - 130f);
         Text(skin==1?"Whiz Classic":skin==2?"iFruit Touch":"iFruit", 110f, 82f, 20f, 'r', 88, 84, 104, 255, 0, 0f);
         Rect(0f, 108f, PW, 1.2f, 196, 192, 210, 255);
-        Function.Call("SET_TEXT_RENDER_ID", phoneRid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
     }
     void DrawSettings()
     {
         if (Gta6Home()) { DrawSettings6(); return; }
-        GTA.Native.Pointer rid = typeof(int);
-        Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid);
-        Function.Call("SET_TEXT_RENDER_ID", (int)rid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
         float dispH = ST_PAGE_W / ASPECT;                       // display height in page points
         float rowY = ST_Y[stSel];
         // keep the selected row inside the visible part (below the status bar, above the home bar)
@@ -17862,7 +17849,7 @@ public class iFruitOS : Script
         Run(Digits("SBK_", h + ":" + ((int)mm).ToString("00")), K_SB, SB_Y, 0.10f, 0f);
         Spr("SBK_SIGNAL", 0.70f, SB_Y, 0.075f, 255); Spr("SBK_WIFI", 0.785f, SB_Y, 0.075f, 255); Spr("SBK_BATTERY", 0.885f, SB_Y, 0.11f, 255);
         Spr("HOMEBAR_K", 0.5f, 0.982f, 0.40f, 255);
-        Function.Call("SET_TEXT_RENDER_ID", phoneRid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
     }
 
     // game weekday (0 = Sunday) + a real calendar date with that weekday (the game has no day of month)
@@ -17878,9 +17865,7 @@ public class iFruitOS : Script
 
     void DrawLock()
     {
-        GTA.Native.Pointer rid = typeof(int);
-        Function.Call("GET_MOBILE_PHONE_RENDER_ID", rid);
-        Function.Call("SET_TEXT_RENDER_ID", (int)rid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
         Function.Call("DRAW_SPRITE", T(wallIdx == 0 ? "WALL_HOME" : "WALL_" + wallIdx), 0.5f, 0.5f, 1.0f, 1.0f, 0.0f, TCR, TCG, TCB, 255);
         Spr("LS_LOCK", 0.5f, LS_LOCK_Y, 0.05f, 255);
         DateTime gd = GameDate();
@@ -17893,7 +17878,7 @@ public class iFruitOS : Script
         RunCentered(Digits("LK_", h + ":" + ((int)mm).ToString("00")), K_LK, LS_TIME_Y, 0.5f, 2f);
         Spr("LS_FLASH", 0.17f, LS_BTN_Y, 0.17f, 255); Spr("LS_CAM", 0.83f, LS_BTN_Y, 0.17f, 255);
         Spr("HOMEBAR", 0.5f, 0.982f, 0.40f, 255);
-        Function.Call("SET_TEXT_RENDER_ID", phoneRid);
+        Function.Call("SET_TEXT_RENDER_ID", ReadPhoneTarget());
     }
 
     void DrawCalendar(float cx, float cy, float s)

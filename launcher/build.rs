@@ -28,6 +28,8 @@ fn main() {
         return;
     }
     let version = env!("CARGO_PKG_VERSION");
+    // Releases are named 1.0, 1.1 and 1.1.1. A final zero is left out.
+    let short = version.strip_suffix(".0").unwrap_or(version);
     winresource::WindowsResource::new()
         .set_icon("ui/iv6.ico")
         .set_manifest(MANIFEST)
@@ -35,7 +37,7 @@ fn main() {
         .set("ProductName", "Project IV6 Launcher")
         .set("FileDescription", "Project IV6 Launcher")
         .set("InternalName", "iv6-launcher")
-        .set("OriginalFilename", &format!("IV6-Launcher-{version}.exe"))
+        .set("OriginalFilename", &format!("IV6-Launcher-{short}.exe"))
         .set("ProductVersion", version)
         .set("FileVersion", version)
         .compile()

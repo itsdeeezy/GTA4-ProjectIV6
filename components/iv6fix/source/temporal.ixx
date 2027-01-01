@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <aa/Upscaler.hpp>
+#include "iv6/fsr.h"
 
 export module temporal;
 
@@ -931,6 +932,9 @@ public:
 
             FusionFixSettings.SetAvailability("PREF_ANTIALIASING", [](int32_t value)
             {
+                // The 64-bit renderer's FSR needs the untouched picture and smooths the edges by itself
+                if (IV6Fsr::mode != 0)
+                    return value == FusionFixSettings.AntialiasingText.eMO_OFF;
                 if (value == FusionFixSettings.AntialiasingText.eTAA)
                     return GetD3DX9_43DLL() != nullptr;
                 if (value == FusionFixSettings.AntialiasingText.eDLAA || value == FusionFixSettings.AntialiasingText.eFSR)

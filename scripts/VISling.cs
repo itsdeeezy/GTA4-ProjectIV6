@@ -1308,6 +1308,31 @@ public class VISling : Script
         foreach (Gun g in guns.Values) if (g.obj != null && g.shown) { if (g.cls == CLS_HEAVY) hv++; else if (g.cls == CLS_SMG) sm++; else lg++; }
         try { AppDomain.CurrentDomain.SetData("VISling.Seen", new int[] { Environment.TickCount, lg, sm, hv }); } catch { }
     }
+    // Hidden strap links still use the game's finite object pool. Release only the
+    // cosmetic chains before mission scripts or indoor activities need their actors.
+    bool reserveObjects;
+    double nextRoomCheck;
+    bool indoors;
+    void CheckObjectBudget(Ped me, double now)
+    {
+        bool mission;
+        try { mission = Function.Call<bool>("GET_MISSION_FLAG"); }
+        catch { mission = true; }
+        if (mission) nextRoomCheck = 0;
+        if (!mission && (now >= nextRoomCheck || nextRoomCheck - now > .3))
+        {
+            try {
+                GTA.Native.Pointer room = typeof(int);
+                Function.Call("GET_INTERIOR_FROM_CHAR", me, room);
+                indoors = (int)room != 0 || Function.Call<bool>("IS_MINIGAME_IN_PROGRESS");
+            } catch { indoors = true; }
+            nextRoomCheck = now + .25;
+        }
+        reserveObjects = mission || indoors;
+        if (!reserveObjects) return;
+        foreach (Gun g in guns.Values)
+            if (g.sp.Count != 0 || g.spWant != null) StrapDrop(g);
+    }
     void Frame()
     {
         Ped me = null; try { me = Player.Character; } catch { }
@@ -1323,13 +1348,14 @@ public class VISling : Script
             tlAt = -2;
             if (gripProbe != null) { DelObj(gripProbe); gripProbe = null; }
             if (wasDraw != 0 || wasTl != -2) Log("load/switch: draw state cleared (drSt " + wasDraw + " -> 0, tlAt " + wasTl + " -> -2)");
-            lastPed = me; episode = Episode(); Log("player ped, episode " + episode);
+            nextRoomCheck = 0; lastPed = me; episode = Episode(); Log("player ped, episode " + episode);
         }
         double now = Now();
         if (now - lastTest > 0.25) { lastTest = now; TestHook(me); }
         if (gripN > 0) { gripN--; GripLog(me); if (gripN == 0 && gripProbe != null) { DelObj(gripProbe); gripProbe = null; } }      // (r1203 draw) test: the gun in his hand, every frame
         if (OptChanged()) OptReload(me);      // (opt) the in-game options
         if (!Enabled) { if (guns.Count > 0 || calObj != null || drSt != 0 || drOutU != null || tlAt != -2 || gripProbe != null) SlingOff(me, "off"); return; }
+        CheckObjectBudget(me, now);
         if (!cleaned && now - startAt > 1.0) { cleaned = true; CleanLeftovers(me); }
         bool dead = false; try { dead = !me.isAlive || Function.Call<bool>("IS_CHAR_DEAD", me); } catch { }
         if (dead) { if (guns.Count > 0) DropAll("dead"); CalAbort(); return; }
@@ -1676,6 +1702,7 @@ public class VISling : Script
     }
     void StrapShow(Ped me, Gun g, double now)
     {
+        if (reserveObjects) return;
         if (Straps && g.at != SMG_PLACE && !BackStraps) { if (g.sp.Count > 0 || g.spWant != null) StrapDrop(g); return; }      // (sl48) no sling on the back
         if (!Straps || g.G == null || !StrapReady(now)) { StrapHide(g); return; }
         string key = g.key + "|" + (g.at == SMG_PLACE ? "l" + curLowr : "u" + curUppr);

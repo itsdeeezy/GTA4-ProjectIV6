@@ -4,7 +4,7 @@
 namespace Early {
 static int want=-1,at=0;static double all=0,longest=0;
 static bool wanted(){
- if(want<0){const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";char gone[8];want=!GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)&&GetPrivateProfileIntA("Winter","Enabled",0,ini.c_str())==1&&GetPrivateProfileIntA("Winter","WarmStart",1,ini.c_str())!=0;Log("winter warm start %d",want);}
+ if(want<0){const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";char gone[8];want=!GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)&&WinterAtStart(ini.c_str(),0)==1&&GetPrivateProfileIntA("Winter","WarmStart",1,ini.c_str())!=0;Log("winter warm start %d",want);}
  return want==1;
 }
 static void files(){Short::guard("winter start",[]{

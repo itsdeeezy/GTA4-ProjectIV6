@@ -1,4 +1,4 @@
-//! Project IV6 1.5 user-facing binary switches from VIOptions, SWITCHES and the release INIs.
+//! Project IV6 1.6 user-facing binary switches from VIOptions, SWITCHES and the release INIs.
 //! settings.json columns: file, section, key, group, label, graphics profile.
 //! Do not expose settings for developer tools, save sharing, memory budgets or numeric tuning.
 use crate::{game, install, plan};
@@ -33,6 +33,9 @@ fn allowed(root: &Path) -> Result<Vec<Row>> {
     let mut permitted = Vec::new();
     for row in rows()? {
         let [file, _, _, _, _, profile] = row;
+        if file == "scripts/VIMinimap.ini" && !files.contains_key("scripts/VIMinimap.net.dll") {
+            continue;
+        }
         if files.contains_key(file) && (profile == "both" || profile == renderer.as_str()) {
             permitted.push(row);
         }
@@ -43,6 +46,18 @@ fn allowed(root: &Path) -> Result<Vec<Row>> {
 // IDs are opaque to the webview. Paths and keys only come from the embedded table.
 fn key_id(row: &Row) -> String {
     format!("{}:{}:{}", row[0].replace('/', "."), row[1], row[2])
+}
+
+// Settings with more than off and on: the names of 0, 1, 2 ...
+fn choices(key: &str) -> Option<&'static [&'static str]> {
+    match key {
+        "FSRMode" => Some(&["Off", "Native AA", "Quality", "Balanced", "Performance"]),
+        "Upscaler" => Some(&["AMD FSR", "NVIDIA DLSS"]),
+        "RayTracing" => Some(&["Off", "Lamp shadows", "Full", "Path tracing"]),
+        "FSRFrameGeneration" => Some(&["Off", "2x", "3x", "4x"]),
+        "Season" => Some(&["Winter all year", "Living year", "Spring", "Summer", "Autumn"]),
+        _ => None,
+    }
 }
 
 // Return the one editable byte. Reject duplicate keys, custom numbers and UTF-16.
@@ -73,7 +88,8 @@ pub(crate) fn position(data: &[u8], section: &str, key: &str) -> Option<usize> {
                 continue;
             }
             let value = text[n + 1..].trim_ascii();
-            if found.is_some() || !matches!(value, b"0" | b"1") {
+            if found.is_some() || !(value.len() == 1
+                && (b'0'..=choices(key).map_or(b'1', |c| b'/' + c.len() as u8)).contains(&value[0])) {
                 return None;
             }
             found = Some(value.as_ptr() as usize - data.as_ptr() as usize);
@@ -110,19 +126,23 @@ pub fn list(root: &Path) -> Result<Value> {
         };
         if let Some(at) = position(data, section, key) {
             result.push(
-                json!({"id": key_id(&row), "group":group, "label":label, "on":data[at]==b'1'}),
+                json!({"id": key_id(&row), "group":group, "label":label, "on":data[at]!=b'0', "value":data[at]-b'0', "choices":choices(key)}),
             );
         }
     }
     Ok(Value::Array(result))
 }
 
-fn edit(root: &Path, row: Row, on: bool) -> Result<()> {
+fn edit(root: &Path, row: Row, value: u8) -> Result<()> {
     let [file, section, key, _, _, _] = row;
     let mut bytes = read(root, file)?;
     let at = position(&bytes, section, key)
         .context("This switch has changed. Refresh your settings.")?;
-    let new_value = if on { b'1' } else { b'0' };
+    ensure!(
+        usize::from(value) < choices(key).map_or(2, |c| c.len()),
+        "Invalid value"
+    );
+    let new_value = b'0' + value;
     if bytes[at] == new_value {
         return Ok(());
     }
@@ -160,7 +180,7 @@ fn edit(root: &Path, row: Row, on: bool) -> Result<()> {
     result
 }
 
-pub fn set(root: &Path, id: &str, on: bool) -> Result<()> {
+pub fn set(root: &Path, id: &str, value: u8) -> Result<()> {
     let _guard = EDIT
         .lock()
         .map_err(|_| anyhow::anyhow!("Restart the launcher to edit settings."))?;
@@ -173,7 +193,7 @@ pub fn set(root: &Path, id: &str, on: bool) -> Result<()> {
         .into_iter()
         .find(|r| key_id(r) == id)
         .context("This setting is not available for your installation.")?;
-    edit(root, row, on)
+    edit(root, row, value)
 }
 
 #[cfg(test)]
@@ -201,15 +221,35 @@ mod tests {
         let original = b"\xef\xbb\xbf[Winter]\r\n EnABled = 1 ; \xfc\r\n[Other]\nEnabled=1";
         fs::write(&path, original)?;
         let first = rows()?[0];
-        edit(root, first, false)?;
+        edit(root, first, 0)?;
         assert_eq!(
             fs::read(&path)?,
             b"\xef\xbb\xbf[Winter]\r\n EnABled = 0 ; \xfc\r\n[Other]\nEnabled=1"
         );
         let saved = fs::read_dir(root.join(BACKUPS))?.next().unwrap()?.path();
         assert_eq!(fs::read(saved)?, original);
-        edit(root, first, true)?;
+        edit(root, first, 1)?;
         assert_eq!(fs::read(path)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn presets_take_their_own_range() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::create_dir(root.join("VIWinter"))?;
+        let path = root.join("VIWinter/VIWinter.ini");
+        fs::write(&path, b"[Winter]\r\nFSRMode=0\r\nFSRFrameGeneration=0\r\n")?;
+        let all = rows()?;
+        let row = |k| *all.iter().find(|r| r[2] == k).unwrap();
+        for v in 0..5 {
+            edit(root, row("FSRMode"), v)?;
+        }
+        assert!(edit(root, row("FSRMode"), 5).is_err());
+        assert!(edit(root, row("FSRFrameGeneration"), 4).is_err());
+        assert_eq!(fs::read(path)?, b"[Winter]\r\nFSRMode=4\r\nFSRFrameGeneration=0\r\n");
+        assert_eq!(position(b"FSRMode=5", "", "FSRMode"), None);
+        assert_eq!(position(b"Enabled=2", "", "Enabled"), None);
         Ok(())
     }
 

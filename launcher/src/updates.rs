@@ -13,10 +13,10 @@ use std::{
 use windows_sys::Win32::Storage::FileSystem::MoveFileW;
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
-const MOD: &str = "1.5.0";
+pub(crate) const MOD: &str = "1.6.0";
 const LAUNCHER: &str = env!("CARGO_PKG_VERSION");
 const REPO: &str = "itsdeeezy/GTA4-ProjectIV6";
-const MAX_SIZE: u64 = 64 * 1024 * 1024;
+const MAX_SIZE: u64 = 192 * 1024 * 1024;
 
 struct Asset {
     version: Version,
@@ -31,9 +31,17 @@ fn stable(s: &str) -> Option<Version> {
     (v.pre.is_empty() && v.build.is_empty()).then_some(v)
 }
 
+// Release files are named IV6-Launcher-1.0.exe. Also accept a third number.
+fn file_version(s: &str) -> Option<Version> {
+    if s.bytes().filter(|b| *b == b'.').count() == 1 {
+        return stable(&format!("{s}.0"));
+    }
+    stable(s)
+}
+
 fn asset(tag: &str, entry: &Value) -> Option<Asset> {
     let name = entry["name"].as_str()?;
-    let version = stable(name.strip_prefix("IV6-Launcher-")?.strip_suffix(".exe")?)?;
+    let version = file_version(name.strip_prefix("IV6-Launcher-")?.strip_suffix(".exe")?)?;
     let url = format!("https://github.com/{REPO}/releases/download/{tag}/{name}");
     if entry["browser_download_url"].as_str() != Some(url.as_str()) || entry["state"] != "uploaded"
     {
@@ -115,7 +123,7 @@ pub fn check() -> Result<Value> {
     Ok(latest()?.0)
 }
 
-fn downloads() -> Result<PathBuf> {
+pub(crate) fn downloads() -> Result<PathBuf> {
     let shell = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders");
     let folder = shell
@@ -161,7 +169,7 @@ pub fn download() -> Result<String> {
         )
         .config()
         .https_only(true)
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(Duration::from_secs(900)))
         .build()
         .call()
         .context("Couldn't download the launcher from GitHub.")?;
@@ -236,6 +244,19 @@ mod tests {
         let a = file.unwrap();
         assert!(valid(&a, b"abc"));
         assert!(!valid(&a, b"xyz"));
+    }
+
+    #[test]
+    fn short_file_names() {
+        for (name, version) in [("1.0", "1.0.0"), ("1.1", "1.1.0"), ("2.3.4", "2.3.4")] {
+            assert_eq!(file_version(name), Version::parse(version).ok());
+        }
+        for name in ["1", "1.0-beta", "1.0.0.0", "", "1.", "a.b"] {
+            assert!(file_version(name).is_none(), "{name}");
+        }
+        let (info, file) = inspect(&release(&format!("v{MOD}"), "99.1")).unwrap();
+        assert_eq!(info["launcher"], "99.1.0");
+        assert_eq!(file.unwrap().name, "IV6-Launcher-99.1.exe");
     }
 
     #[test]

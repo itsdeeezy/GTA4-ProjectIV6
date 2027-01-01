@@ -812,7 +812,7 @@ static bool program(IDirect3DDevice9* d){
   if(FAILED(cc(s,strlen(s),"coat",nullptr,nullptr,"main",i?"ps_3_0":"vs_3_0",0,0,&codes[i],&err))){Log("car snow shader: %s",err?(const char*)err->GetBufferPointer():"?");if(err)err->Release();return false;}
   if(err)err->Release();
  }
- Skin::brew(cc);return true;};
+ Skin::brew(cc);Hoops::brew(cc);return true;};
  if(direct||Brew::plenty()){phase=compile()?2:4;return program(d);}      // ready made: nothing to wait for
  std::thread([]{Short::guard("shaders",[]{SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);phase=compile()?2:4;});if(phase!=2&&phase!=4)phase=4;}).detach();return false;
 }

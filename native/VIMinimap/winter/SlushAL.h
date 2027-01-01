@@ -2,7 +2,7 @@
 struct SaltPoint{P v[3];};
 struct SaltFace{P v[3],normal;float u[3],vcoord[3],fade[3];};
 struct Underbody{float radius,width,rim,x[2][3];std::vector<SaltFace> salt;};
-static std::unordered_map<UINT,Underbody> shoes;
+static std::unordered_map<UINT,Underbody> shoes;static std::unordered_map<int,float> rims;static bool hoopsShown();      // rims: radius of the rim of each car, by its handle (Hoops.h)
 static void readShoes(){
  FILE* fp=open("slush.bin");if(!fp)return;
  char name[24];UINT n;
@@ -251,6 +251,7 @@ static void underbodyNow(UINT model,P origin,P a,P b,P z,const Record& state,boo
    const uint64_t want=Sleeves::key(model,int(hand),segments,Sleeves::stepOf(amount));if(Sleeves::all.count(want))Sleeves::laid.push_back({want,at,{frame[0],frame[1],frame[2]}});else Sleeves::whole=false;
    continue;
   }
+  if(!rx&&hoopsShown())continue;      // the snow is in the rubber itself (Hoops.h)
   P rel=f.cam-hub;
   // A camera behind a yawing car can see both treads. An absolute
   // lateral cutoff discarded an entire wheel while it was still in view.

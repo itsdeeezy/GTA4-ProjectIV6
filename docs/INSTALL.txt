@@ -1,10 +1,14 @@
-Project IV6 1.5 - installation
+Project IV6 1.6 - installation
 
 YOU NEED
   GTA IV The Complete Edition 1.2.0.59 (Steam or Rockstar), 64-bit Windows 10 or 11.
   Standard version: a graphics card with Vulkan 1.3 and the newest driver. That means NVIDIA GTX 900 or newer, AMD RX 5000 or
   newer, Intel Arc or Core Ultra.
   About 8 GB of free space on the drive of the game.
+
+THE EASY WAY
+  The Windows launcher downloads, checks, installs and removes everything for you and can back up your saves:
+  https://github.com/itsdeeezy/GTA4-ProjectIV6
 
 PICK ONE VERSION IN THE INSTALLER
   Standard     Nothing else to download. IV6 Fix (a changed FusionFix), the ASI loader, the script hooks and the 64-bit
@@ -34,6 +38,19 @@ BY HAND
   2. Copy everything inside "standard" OR "rtx" over it. Never both.
      For RTX, merge the .trex folders and let IV6 replace matching files.
   3. Leave "settings", "fomod" and "source" in the ZIP. You change everything later in the game's options (hold V).
+
+SHARPER PICTURE AND FRAME GENERATION (Standard version)
+  In the game: Settings, Graphics. NVIDIA DLSS (GeForce RTX) or AMD FSR (any card that runs the Standard version) has
+  Native AA, Quality, Balanced and Performance. Frame generation is its own switch. Everything starts off and changes
+  when you leave the menu.
+
+RAY TRACING, SKY, SEA AND SEASONS (Standard version)
+  Ray tracing needs a graphics card that supports it and starts off. Turn it on in the launcher's Mod settings or in the
+  game: hold V or Back, then OPTIONS, Winter and Christmas. The new sky, Living Water and the seasons start on, and each
+  has its own switch in the same places. LivingWater.ini in the game folder has the finer water settings.
+
+COMING FROM 1.5
+  Use this full package and let it replace everything. Your settings in VIWinter.ini start fresh, saves stay as they are.
 
 COMING FROM 1.4 OR OLDER
   Use this full package, there is no small update. Your garages, skills and bank come along.

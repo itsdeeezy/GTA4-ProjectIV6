@@ -1,4 +1,4 @@
-//! Resolve the official, embedded 1.5 installer rules. No instructions come from a network response.
+//! Resolve the official, embedded 1.6 installer rules. No instructions come from a network response.
 use anyhow::{ensure, Result};
 use roxmltree::Node;
 use serde_json::{json, Value};
@@ -86,6 +86,20 @@ pub fn plan(input: &Flags) -> Result<Plan> {
         files.contains_key("VIMinimap.asi") && files.len() > 100,
         "Incomplete package plan"
     );
+    // Keep earlier Snow Only receipts restorable. Only new independent
+    // installations omit the minimap script.
+    if input.get("snow").is_some_and(|v| v == "1")
+        && input.get("independent").is_some_and(|v| v == "1")
+    {
+        files.remove("scripts/VIMinimap.net.dll");
+    }
+    // 1.5 had none of these. Its receipts lack this flag and keep the file list
+    // they were installed with, so they stay restorable.
+    if !crate::fsr::enabled(input) {
+        for dst in crate::fsr::FILES {
+            files.remove(dst);
+        }
+    }
     Ok(files)
 }
 #[cfg(test)]

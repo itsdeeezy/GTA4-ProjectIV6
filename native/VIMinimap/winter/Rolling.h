@@ -7,8 +7,12 @@ static std::mutex gate;static std::unordered_map<int,Rig> rigs;struct Press{Reco
 // What a wheel has just pressed, for the strips the ray tracer shows until the ground there is built anew (Strips.h).
 struct Step{P p,d;float half,len,did,load,at,rolled;int car,wheel;float distance9=0;bool joint9=false;};static std::vector<Step> steps;static std::atomic<bool> tell{false};
 static std::vector<Press> queue;static int pressed=0,lost=0,late=0;
-static void know(int handle,const Rig& r){std::lock_guard<std::mutex> l(gate);if(rigs.size()>600)rigs.clear();rigs[handle]=r;}
-struct Car{P last[4];float phase[4];float at=-9,run=0,v=0,moved=-9;bool on=false,back=false;};      // v = metres a second, moved = when it last went on
+static void know(int handle,const Rig& r){std::lock_guard<std::mutex> l(gate);// A pool slot has only one live generation. Do not evict a moving bike when traffic churns.
+ const int slot=handle>>8;
+ static std::unordered_map<int,int> live;
+ auto old=live.find(slot);if(old!=live.end()&&old->second!=handle)rigs.erase(old->second);
+ live[slot]=handle;rigs[handle]=r;}
+struct Car{P last[4];float phase[4];float at=-9,run=0,v=0,moved=-9;bool on=false,back=false,bike=false;};      // v = metres a second, moved = when it last went on
 static std::unordered_map<int,Car> cars;
 static void follow(bool rx){                               // drawing thread, once a frame
  const auto* s=LivePose::current(rx);if(!s||amount<=0)return;static float asked=0;if(f.time<asked)cars.clear();asked=f.time;
@@ -18,14 +22,15 @@ static void follow(bool rx){                               // drawing thread, on
   const CarRow& c=s->row[i];const P o={c.p[0],c.p[1],c.p[2]},x={c.x[0],c.x[1],c.x[2]},y={c.y[0],c.y[1],c.y[2]};
   Car& q=cars[c.handle];const float gap=f.time-q.at;auto r=rigs.find(c.handle);const Rig g=r==rigs.end()?Rig{}:r->second;
   P now_[4];for(int k=0;k<4;k++)now_[k]=o+x*(k&1?(k<2?g.fx:g.rx):-(k<2?g.fx:g.rx))+y*(k<2?g.fy:g.ry);
-  const bool fresh=!q.on||gap>.6f||gap<0||c.z[2]<.55f||(now_[0]-q.last[0]).len()>4.f+gap*60;q.at=f.time;q.on=c.z[2]>=.55f;
+  const bool bike=g.fx<.30f&&g.rx<.30f;
+  const bool fresh=!q.on||q.bike!=bike||gap>.6f||gap<0||c.z[2]<.55f||(now_[0]-q.last[0]).len()>4.f+gap*60;q.at=f.time;q.bike=bike;q.on=c.z[2]>=.55f;
   if(fresh){q.run=0;for(int k=0;k<4;k++){q.last[k]=now_[k];q.phase[k]=hash(UINT(c.handle)*7u+k);}continue;}
   P go=now_[0]-q.last[0];go.z=0;const float len=go.len();if(len<.42f)continue;{const float took=f.time-q.moved;q.v=took>.001f&&took<.5f?mix(q.v,std::min(90.f,len/took),.5f):0;q.moved=f.time;}
   // The rear wheels run in the tracks of the front ones unless the car turns or slides.
   // A track begins within two metres, far off within ten (a car that has just come into being there), never with a square cut.
   const float ahead=(f.cam-now_[0]).len(),fade=smooth((q.run+.3f+.4f*tail)/(2.f-.6f*tail+(8.f-5.f*tail)*sat((ahead-12)*.06f)))*sat((reach-ahead)/3.5f);const float piece=q.run<1.2f||ahead>reach-5?.36f:.72f;q.run+=len;
   P turn=go*(1/len);const bool straight=fabsf(turn.dot(x))<.045f;const bool back=turn.dot(y)<0;q.back=back;
-  for(int k=0;k<4;k++){P d=now_[k]-q.last[k];d.z=0;const float L=d.len();if(L<.05f||L>12){q.last[k]=now_[k];continue;}
+  for(int k=0;k<4;k+=(bike?2:1)){P d=now_[k]-q.last[k];d.z=0;const float L=d.len();if(L<.05f||L>12){q.last[k]=now_[k];continue;}
    if(!straight||(k<2)!=back){d=d*(1/L);const int parts=std::max(1,int(ceilf(L/piece)));
     for(int j=0;j<parts;j++){const float t=(j+.5f)/parts;P p=q.last[k]+(now_[k]-q.last[k])*t;
      if(queue.size()<6000)queue.push_back({{10,p,d,g.w,L/parts+.02f,.94f*fade,fmodf(q.phase[k]+L*j/(parts*1.23f),1.f),L/(parts*1.23f)},c.handle,k,now});else late++;}

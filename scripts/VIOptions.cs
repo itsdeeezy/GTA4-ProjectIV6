@@ -354,6 +354,9 @@ public class VIOptions : Script
     {
         groups.Clear(); controls.Clear();
         W("Snow");
+        W("Season","Season","0","0 1 2 3 4","Winter all year|Living year|Spring|Summer|Autumn");
+        W("SeasonDays","Length of a season","7","1 3 7 14 91","days in the game");
+        W("Drift","Falling leaves and fireflies","1","0 1","Off|On");
         W("DepthCm","Snow depth","13","0 5 10 13 18 24 30","cm");
         W("MaxDepthCm","Depth limit","26","10 15 20 26 30 40","cm");
         W("Accumulation","Build-up","1","0 0.5 1 1.5 2 5 10","x");
@@ -474,6 +477,15 @@ public class VIOptions : Script
         W("MapMemory","Extra map memory","6000","0 400 800 1500 3000 6000 9000 12000","MB",true);
         W("WarmStart","Load snow early",true);
         W("SideWork","Background work",true);
+        W("FSRMode","Upscaling","0","0 1 2 3 4","Off|Native AA|Quality|Balanced|Performance");
+        W("FSRFrameGeneration","Frame generation","0","0 1 2 3","Off|2x|3x|4x");
+        W("Upscaler","Upscaler","0","0 1","AMD FSR|NVIDIA DLSS");
+        W("RayTracing","Ray tracing","0","0 1 2 3","Off|Lamp shadows|Full|Path tracing");
+        W("CarPaint","Real car paint","1","0 1","Off|On");
+        W("Sky","Real sky and clouds","0","0 1","Off|On");
+        W("LocalWeather","New York weather","1","0 1","Off|On");
+        W("WindForces","Wind pushes cars and boats","1","0 1","Off|On");
+        W("LivingWater","Living Water","1","0 1","Off|On");
         W("RtxFogGrid","RTX fog grid","8","0 4 8 12 16","Default|4|8|12|16",true);
         W("RtxCard","RTX graphics card","0","0 12 8","Full|12 GB|8 GB");
         W("RtxRays","RTX light rays","0.6","0 0.75 0.6","As in Remix|75%|60%");
@@ -505,7 +517,19 @@ public class VIOptions : Script
             foreach(Row g in groups)if(g.Label=="Windows and rooms")g.Label="Windows";
         }
         if(!File.Exists(Path.Combine(dir,@"VIWinter\rooms.dds")))Hide("WindowRooms");
+        if(!ShowFsr(dir,GetModuleHandleW("a_gta4-rtx.asi")!=IntPtr.Zero))Hide("FSRMode","FSRFrameGeneration","Upscaler","RayTracing","CarPaint","Sky","Drift");
+        if(!File.Exists(Path.Combine(dir,"LivingWater.asi"))||GetModuleHandleW("a_gta4-rtx.asi")!=IntPtr.Zero)Hide("LocalWeather","WindForces","LivingWater");
         if(!File.Exists(Path.Combine(dir,@"VIWinter\VIHeads.exe")))Hide("BetterPeople","BetterHeads","BetterClothes","BetterHair","HairPhysics","FaceTame","HeadWay","Mouth","PeopleNear","PeopleNearRtx");
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern IntPtr GetModuleHandleW(string module);
+    // FSR belongs to the 64-bit renderer of the Standard edition. Remix keeps DLSS.
+    static bool ShowFsr(string root,bool remix)
+    {
+        if(remix||File.Exists(Path.Combine(root,"d3d9.dll")))return false;
+        foreach(string file in new[]{"IV6Render64.exe","amd_fidelityfx_loader_vk.dll","amd_fidelityfx_upscaler_vk.dll","amd_fidelityfx_framegeneration_vk.dll"})
+            if(!File.Exists(Path.Combine(root,"IV6Render64",file)))return false;
+        return true;
     }
     void Hide(params string[] keys)
     {
@@ -619,6 +643,14 @@ public class VIOptions : Script
         if(group!=null&&group.Label=="Windows and rooms"&&vis[sel].Label.EndsWith("(FF)"))return "FusionFix only   Requires RealWindows";
         if(vis[sel]==master)return "Flat snow, trees, rink and ads need a restart";
         if(vis[sel].Key=="Christmas")return "Holiday ads change after restart";
+        if(vis[sel].Key=="Season")return "Living year: New York from snow to summer   Trees and streets follow at the next start";
+        if(vis[sel].Key=="Drift")return "Leaves in autumn, petals in April, fireflies in June   Needs ray tracing and a season other than winter";
+        if(vis[sel].Key=="SeasonDays")return "91 = the real calendar   Winter begins in December and its snow keeps growing";
+        if(vis[sel].Key=="FSRMode")return "Native AA smooths edges   The others draw smaller for more fps";
+        if(vis[sel].Key=="FSRFrameGeneration")return "3x and 4x need DLSS and a GeForce RTX 50, other cards make 2x";
+        if(vis[sel].Key=="Upscaler")return "DLSS is sharper   Needs a GeForce RTX card, else FSR does the work";
+        if(vis[sel].Key=="RayTracing")return "Full: neon and lit walls light the street too   Needs a ray tracing card";
+        if(vis[sel].Key=="CarPaint")return "Lacquer, metal flakes and true reflections   Needs ray tracing on Full";
         if(vis[sel].Key=="DetailDistance")return "1 like GTA IV   2 detailed further out, costs fps";
         if(vis[sel].Key=="RtxFogGrid")return "8 saved about 1.3 ms in an RTX test";
         if(settings.Get("Enabled","0")!="1")return "Winter is off   Turn it on in the main list";

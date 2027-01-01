@@ -44,6 +44,33 @@ pub fn version(root: &Path) -> Option<String> {
         ))
     }
 }
+/// The player's Documents folder, also when it was moved, belongs to OneDrive or does
+/// not exist yet. Saving a backup creates it.
+pub fn documents() -> Option<PathBuf> {
+    let mut buf = [0u16; 260];
+    let found = unsafe {
+        windows_sys::Win32::UI::Shell::SHGetFolderPathW(
+            ptr::null_mut(),
+            5 | 0x4000, // CSIDL_PERSONAL | CSIDL_FLAG_DONT_VERIFY
+            ptr::null_mut(),
+            0,
+            buf.as_mut_ptr(),
+        )
+    } == 0;
+    let len = buf.iter().position(|c| *c == 0)?;
+    (found && len > 2).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+pub fn local_time() -> String {
+    let t = unsafe {
+        let mut t = mem::zeroed();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+        t
+    };
+    format!(
+        "{:04}-{:02}-{:02} {:02}-{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+    )
+}
 pub fn free(p: &Path) -> u64 {
     let mut bytes = 0;
     unsafe {
@@ -57,6 +84,11 @@ pub fn free(p: &Path) -> u64 {
     bytes
 }
 pub fn stopped() -> Result<()> {
+    // Tests that only work in their own temporary folder may run beside a game.
+    #[cfg(test)]
+    if std::env::var_os("IV6_TEST_BESIDE_GAME").is_some() {
+        return Ok(());
+    }
     unsafe {
         let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         ensure!(h != INVALID_HANDLE_VALUE, "Could not check running games.");
@@ -113,7 +145,7 @@ fn reg(key: winreg::HKEY, path: &str, field: &str) -> Option<PathBuf> {
 pub fn discover() -> Option<PathBuf> {
     let mut list = Vec::new();
     if let Some(steam) = reg(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") {
-        let add = |p: PathBuf| p.join("steamapps/common/Grand Theft Auto IV/GTAIV");
+        let add = |p: PathBuf| p.join(r"steamapps\common\Grand Theft Auto IV\GTAIV");
         list.push(add(steam.clone()));
         if let Ok(vdf) = fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")) {
             for line in vdf.lines().filter(|l| l.trim().starts_with("\"path\"")) {

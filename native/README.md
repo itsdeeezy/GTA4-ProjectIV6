@@ -1,6 +1,6 @@
 # Build the five native GTA IV plugins
 
-Install Visual Studio C++ Build Tools with x86 MSVC and a Windows SDK, plus Python 3.9 or newer. The build uses Python's standard library only. Open the **x86 Native Tools Command Prompt** in the repository root. Use an absolute path to the full Project IV6 1.5 ZIP downloaded by the launcher.
+Install Visual Studio C++ Build Tools with x86 MSVC and a Windows SDK, plus Python 3.9 or newer. The build uses Python's standard library only. Open the **x86 Native Tools Command Prompt** in the repository root. Use an absolute path to the full Project IV6 1.5 ZIP. Its three parts stay available in the [data-1.5.0 release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.5.0). The build takes unchanged car data from it, newer packages do not work here.
 
 ~~~bat
 native\build.cmd "C:\IV6\Project IV6 1.5.zip"

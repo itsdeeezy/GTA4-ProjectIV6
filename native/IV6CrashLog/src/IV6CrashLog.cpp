@@ -28,7 +28,7 @@
 #include "MinHook.h"
 
 #define IV6CL_VERSION "1.1.2"
-#define IV6_PACK_VERSION "1.5"
+#define IV6_PACK_VERSION "1.6"
 
 #ifndef FILE_OPEN
 #define FILE_OPEN 0x00000001
@@ -1733,6 +1733,29 @@ static bool OpenLogDir()
     return true;
 }
 
+// Windows marks every file of a downloaded ZIP as coming from the internet and .NET then refuses to load it:
+// ScriptHookDotNet ends the game with 0xE0434352 some seconds after the start. Only the files of Project IV6
+// lose the mark, nobody else's. This plugin is loaded first, so they are free before they are asked for.
+static int g_unmarked;
+static void UnmarkOwnFiles()
+{
+    static const wchar_t* const own[] = { L"ScriptHook.dll", L"ScriptHookDotNet.asi",
+        L"scripts\\CharacterSwitch.net.dll", L"scripts\\Gunplay.net.dll", L"scripts\\VIAtms.net.dll", L"scripts\\VIBank.net.dll", L"scripts\\VIBody.net.dll",
+        L"scripts\\VICityEvents.net.dll", L"scripts\\VIDrive.net.dll", L"scripts\\VIDriveCam.net.dll", L"scripts\\VIDrugs.net.dll", L"scripts\\VIExtras.net.dll",
+        L"scripts\\VIFast.net.dll", L"scripts\\VIFuel.net.dll", L"scripts\\VIGarage.net.dll", L"scripts\\VIHost.net.dll", L"scripts\\VIHud.net.dll",
+        L"scripts\\VIMinimap.net.dll", L"scripts\\VIModShop.net.dll", L"scripts\\VIOptions.net.dll", L"scripts\\VIPlaces.net.dll", L"scripts\\VIPolice.net.dll",
+        L"scripts\\VIRadio.net.dll", L"scripts\\VIRecordedCars.net.dll", L"scripts\\VIRob.net.dll", L"scripts\\VIRyde.net.dll", L"scripts\\VISafe.net.dll",
+        L"scripts\\VIScenes.net.dll", L"scripts\\VISkills.net.dll", L"scripts\\VISling.net.dll", L"scripts\\VIStreet.net.dll", L"scripts\\VITrunk.net.dll",
+        L"scripts\\VIWaink.net.dll", L"scripts\\VIWinter.net.dll", L"scripts\\iFruitOS.net.dll",
+    };
+    wchar_t p[MAX_PATH + 64];
+    for (int i = 0; i < (int)(sizeof own / sizeof *own); i++) {
+        if (wcslen(g_gameDir) + wcslen(own[i]) + 20 > MAX_PATH) continue;
+        wcscpy(p, g_gameDir); wcscat(p, own[i]); wcscat(p, L":Zone.Identifier");
+        if (DeleteFileW(p)) g_unmarked++;
+    }
+}
+
 static void Start()
 {
     DWORD t0 = 0;
@@ -1748,6 +1771,7 @@ static void Start()
     wcscpy(g_gameDir, g_exePath);
     wchar_t* sl = wcsrchr(g_gameDir, L'\\'); if (sl) sl[1] = 0;
     GetModuleFileNameW(g_self, g_selfPath, MAX_PATH);
+    UnmarkOwnFiles();
     W2U(sl ? wcsrchr(g_exePath, L'\\') + 1 : g_exePath, -1, g_exeNameA, sizeof g_exeNameA);
 
     // ini next to the asi (fallback: game folder)
@@ -1782,6 +1806,7 @@ static void Start()
     char cfg[300], selfA[MAX_PATH * 3]; W2U(g_selfPath, -1, selfA, sizeof selfA);
     _snprintf(cfg, sizeof cfg, "IV6CrashLog: %s | ShowMessageBox=%d WriteMinidump=%d | logs in %s", selfA, g_cfgMsgBox, g_cfgDump, g_logDirShown); cfg[sizeof cfg - 1] = 0;
     RawWrite(cfg);
+    if (g_unmarked) { _snprintf(cfg, sizeof cfg, "%d Project IV6 files carried the mark of a download, removed so that .NET loads them", g_unmarked); cfg[sizeof cfg - 1] = 0; RawWrite(cfg); }
     DWORD tH = UptimeMs();
     InstallHooks();
     Logf("hooks installed in %u ms", UptimeMs() - tH);

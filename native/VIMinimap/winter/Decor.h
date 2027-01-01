@@ -58,12 +58,30 @@ static const float PAL[8][8][3]={
  {{1,.06,.05},{.96,.94,.90},{1,.06,.05},{.96,.94,.90},{1,.06,.05},{.96,.94,.90},{.92,.95,1},{1,.62,.40}},
  {{.12,.28,1},{.90,.94,1},{1,.08,.06},{.12,.28,1},{.90,.94,1},{1,.08,.06},{.88,.94,1},{.90,.94,1}}};
 static bool wantRooms=false;static int roomTries=0;
-static void pictures(IDirect3DDevice9* d){
- if(!ready)return;if(!sheet)sheet=readDDS(d,"decor2.dds");if(!relief&&!g_rx)relief=readDDS(d,"decor2n.dds");static bool more=true;if(more){more=false;if(FILE* q=open("decor3.dds")){fclose(q);sheet3=readDDS(d,"decor3.dds");if(!g_rx)relief3=readDDS(d,"decor3n.dds");}}if(!ice)ice=readDDS(d,"frost.dds");
+static DWORD retryAt=0;
+static int retries=0;
+static void pictures(IDirect3DDevice9* d,bool retry=false){
+ if(!ready)return;
+ if(!retry)retries=0;
+ if(!sheet)sheet=readDDS(d,"decor2.dds");
+ if(!relief&&!g_rx)relief=readDDS(d,"decor2n.dds");
+ if(!ice)ice=readDDS(d,"frost.dds");
+ // The extended atlas is optional. A lost device must not count as a permanent absence.
+ static bool hasExtra=false;
+ if(!hasExtra&&!retry){if(FILE* q=open("decor3.dds")){fclose(q);hasExtra=true;}}
+ if(hasExtra){
+  if(!sheet3)sheet3=readDDS(d,"decor3.dds");
+  if(!g_rx&&!relief3)relief3=readDDS(d,"decor3n.dds");
+ }
  if(wantRooms&&!roomsOn&&roomTries<6){      // all of them or none: without the pictures the game keeps its own windows
   roomTries++;static const char* n[3]={"rooms.dds","things.dds","glow.dds"};bool all=true;for(int i=0;i<(g_rx?1:3);i++){if(!inside[i])inside[i]=readDDS(d,g_rx?"rooms_rx.dds":n[i]);all=all&&inside[i];}
   roomsOn=all;
  }
+ const bool missing=!sheet||!ice||(!g_rx&&!relief)||(hasExtra&&(!sheet3||(!g_rx&&!relief3)));
+ if(missing&&retries<3){++retries;retryAt=GetTickCount()+2000;}else retries=0;
+}
+static void retryPictures(IDirect3DDevice9* d){
+ if(retries&&LONG(GetTickCount()-retryAt)>=0)pictures(d,true);
 }
 static UINT counts[3]={};
 static void files(){

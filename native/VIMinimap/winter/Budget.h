@@ -88,7 +88,7 @@ static bool __fastcall Room_hk(void* self,void* edx,BYTE* job,BYTE* row){
  return ok;
 }
 static void arena(){                    // at start, before the game's own set-up code runs
- if(!g_exeOk)return;const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";if(!GetPrivateProfileIntA("Winter","MapMemory",6000,ini.c_str())||!GetPrivateProfileIntA("Winter","Enabled",1,ini.c_str())){Log("arena: left as it is (MapMemory or Enabled is 0)");return;}
+ if(!g_exeOk)return;const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";if(!GetPrivateProfileIntA("Winter","MapMemory",6000,ini.c_str())||!WinterAtStart(ini.c_str(),1)){Log("arena: left as it is (MapMemory or Enabled is 0)");return;}
  static const BYTE size[]={0x77,0x0F,0x72,0x08,0x81,0xFA,0x80,0x99,0x99,0x59,0x73,0x05,0xBF,0x00,0x08,0x02,0x00};const uintptr_t b=(uintptr_t)GetModuleHandleW(nullptr)-0x400000;
  if(*(DWORD*)(b+0x1bb6900)&4){Log("arena: already built when we came (%d MB)",(arenaAt()->count+1)/64);return;}
  if(!Site::ours(0x4010DD,size,sizeof size,"arena of the loader","It keeps its 160 MB: with much of the city loaded it can fill up"))return;

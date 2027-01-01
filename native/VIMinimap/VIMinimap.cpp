@@ -133,8 +133,41 @@ static MMFrame g_frame = {};
 // the game's own GPS routes: two slots at 0x11A32C0, 0xDB0 bytes each - nodes (x y z w, 16 bytes) at +0, count +0xD60,
 // state +0xD64 (2 / 3 = active), colour +0xD74 (found by the GTA6Minimap effort)
 struct GRoute { std::vector<float> xy; DWORD colour = 0; };
+// The two active slots can be a mission and a user pin, in either order.
+static int RouteSlot(const GRoute (&routes)[2],int kind,float tx,float ty) {
+    if(routes[0].xy.size()<4)return routes[1].xy.size()>=4?1:-1;
+    if(routes[1].xy.size()<4||kind<=0||kind>=5)return 0;
+    auto gap=[&](const std::vector<float>& xy){
+        const size_t n=xy.size();
+        return std::min(HypF(xy[0]-tx,xy[1]-ty),HypF(xy[n-2]-tx,xy[n-1]-ty));
+    };
+    const float second=gap(routes[1].xy);
+    return second<150.f && second+4.f<gap(routes[0].xy)?1:0;
+}
 static GRoute g_groute[2]; static int g_grLogs = 0;
-static DWORD g_frameTick = 0; static float g_rwHour = -1;
+static DWORD g_frameTick = 0;
+// The winter script runs even with the stock radar and HUD. Its clock also
+// drives window lights. The draw thread reads the player sample as a unit.
+static std::atomic<float> g_rwHour{-1.f};
+struct WinterViewSample {
+    float x, y, z;
+    DWORD tick;
+    bool interior;
+};
+static WinterViewSample g_winterView{};
+static std::mutex g_winterViewMutex;
+extern "C" __declspec(dllexport) void __cdecl IV6WinterView(float hour, float x, float y, float z, int interior)
+{
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
+    std::lock_guard<std::mutex> lock(g_winterViewMutex);
+    g_winterView = { x, y, z, GetTickCount(), interior != 0 };
+    if (hour >= 0.f && hour <= 24.f) g_rwHour.store(hour, std::memory_order_relaxed);
+}
+static WinterViewSample ReadWinterView()
+{
+    std::lock_guard<std::mutex> lock(g_winterViewMutex);
+    return g_winterView;
+}
 static std::vector<Blip> g_blips;
 static constexpr int BANK_ICON=3100;
 static Blip bankMarker{};
@@ -177,7 +210,13 @@ static int ReadGameRoute(int i, float* xy, DWORD* colour, int* state)
 }
 extern "C" __declspec(dllexport) void __cdecl MM_Frame(const MMFrame* f)
 {
-    if (!f) return; g_rwHour = f->hour;          // the rooms behind the windows live by the clock, also without our map
+    if (!f) return;
+    // Keep the old display clock available to installs without VIWinter.
+    // Once VIWinter publishes a sample, the map never overrides its clock.
+    {
+        std::lock_guard<std::mutex> lock(g_winterViewMutex);
+        if (!g_winterView.tick) g_rwHour.store(f->hour, std::memory_order_relaxed);
+    }
     {   // (1.2.1) Nexus "HUD / pause / radio not working": if the game's radar draw never reaches VIMinimap, nothing of ours is drawn
         static int frames = 0; static bool said = false;
         if (!said && ++frames == 900) { said = true;
@@ -185,14 +224,6 @@ extern "C" __declspec(dllexport) void __cdecl MM_Frame(const MMFrame* f)
                 Log("PROBLEM: 900 script frames and the game's radar draw never reached VIMinimap - another mod hooked or replaced the radar (bytes now %02X %02X %02X %02X %02X %02X %02X %02X), or radar hook failed above. The HUD, stars, money and pause map need it.",
                     r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]); }
             else Log("radar draw reached VIMinimap %ld times in the first 900 script frames", (long)g_radarCalls); } }
-    if (!g_devGlobal) {
-        static bool tried = false; if (!tried) {
-            tried = true; uintptr_t at = FindPattern("FF 35 ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 83 C4 ? 85 C0");
-            if (at) g_devGlobal = *(uintptr_t*)(at + 2);
-            Log("device pattern at %p -> global %p (device %p)", (void*)at, (void*)g_devGlobal, g_devGlobal ? *(void**)g_devGlobal : nullptr);
-            LogStage("R5 device global %s", g_devGlobal ? "found" : "NOT found (no HUD drawing)");
-        }
-    }
     GRoute gr[2];
     for (int i = 0; i < 2; i++) {
         static float buf[2 * 214]; DWORD col = 0; int st = 0; int n = ReadGameRoute(i, buf, &col, &st);
@@ -243,7 +274,7 @@ extern "C" __declspec(dllexport) void __cdecl MM_Police(float ox, float oy, floa
 }
 extern "C" __declspec(dllexport) int __cdecl MM_Version() { return 1; }
 static char g_vehName[64] = ""; static DWORD g_vehNameTick = 0;
-static float g_money[6] = { 0 }; static DWORD g_moneyTick = 0;
+static double g_money[6] = { 0 }; static DWORD g_moneyTick = 0;
 static char g_radio[3][96] = { "", "", "" }; static float g_radioA = 0.f; static DWORD g_radioTick = 0;
 extern "C" __declspec(dllexport) void __cdecl MM_Radio(const char* station, const char* song, const char* artist, float alpha)
 {
@@ -452,9 +483,14 @@ extern "C" __declspec(dllexport) void __cdecl MM_Stars(int n, int state, float t
 {
     std::lock_guard<std::mutex> l(g_m); g_starN = n; g_starState = state; g_starTop = top720; g_starA = alpha; g_starTick = GetTickCount();
 }
-extern "C" __declspec(dllexport) void __cdecl MM_Money(float wallet, float bank, float top720, float alpha, float delta, float deltaAlpha)
+extern "C" __declspec(dllexport) void __cdecl MM_Money64(double wallet, double bank, float top720, float alpha, float delta, float deltaAlpha)
 {
     std::lock_guard<std::mutex> l(g_m); g_money[0] = wallet; g_money[1] = bank; g_money[2] = top720; g_money[3] = alpha; g_money[4] = delta; g_money[5] = deltaAlpha; g_moneyTick = GetTickCount();
+}
+// Older HUD scripts continue to use the original float interface.
+extern "C" __declspec(dllexport) void __cdecl MM_Money(float wallet, float bank, float top720, float alpha, float delta, float deltaAlpha)
+{
+    MM_Money64(wallet, bank, top720, alpha, delta, deltaAlpha);
 }
 static char g_area[64] = ""; static DWORD g_areaTick = 0;      // (patch_g8a)
 static std::atomic<int> g_epMan{ -1 };      // (p92) who is playing, from the profile: 0 Niko, 1 Johnny (TLAD), 2 Luis (TBoGT), -1 not yet said
@@ -1423,9 +1459,17 @@ static bool UploadOne(IDirect3DDevice9* dev)
 {
     if (g_cdEpImg) { std::lock_guard<std::mutex> l(g_wm); if (g_cdEpImg) { IDirect3DTexture9* t = MakeTex(dev, *g_cdEpImg); delete g_cdEpImg; g_cdEpImg = nullptr; g_wcv.notify_one();
         if (t) { if (g_cdTex) g_cdTex->Release(); g_cdTex = t; if (g_cdImg) { delete g_cdImg; g_cdImg = nullptr; } Log("PROGRESS cards texture %p (the episode's)", t); } return true; } }      // (p92)
-    for (auto& p : g_pics) if (!*p.tex && *p.img) {
+    for (auto& p : g_pics) if (*p.img) {
         std::lock_guard<std::mutex> l(g_wm); if (!*p.img) continue;
-        *p.tex = MakeTex(dev, **p.img); delete *p.img; *p.img = nullptr; g_wcv.notify_one(); Log("%s texture %p", p.what, *p.tex); return true; }
+        // Episode cards can reach the device before the base cards are decoded.
+        // Drain the redundant image too, or PicWaits blocks all remaining art.
+        if (!*p.tex) {
+            *p.tex = MakeTex(dev, **p.img);
+            Log("%s texture %p", p.what, *p.tex);
+        } else Log("%s already on device, dropping fallback", p.what);
+        delete *p.img; *p.img = nullptr; g_wcv.notify_one();
+        return true;
+    }
     return false;
 }
 static void UploadAtlases(IDirect3DDevice9* dev) { while (UploadOne(dev)) {} }
@@ -2121,7 +2165,99 @@ static bool PmCacheGrab(IDirect3DDevice9* dev, IDirect3DSurface9* bb, UINT w, UI
     if (FAILED(dev->StretchRect(bb, nullptr, g_pmCacheSurf, nullptr, D3DTEXF_NONE))) { static int n = 0; if (n++ < 3) Log("pause map: no copy of the frame - cache off"); return false; }
     return true;
 }
-static void SsRelease() { if (g_ssSurf) { g_ssSurf->Release(); g_ssSurf = nullptr; } if (g_ssTex) { g_ssTex->Release(); g_ssTex = nullptr; } g_ssW = g_ssH = 0; FsRelease(); PmCacheRelease(); }
+// Hold the last complete Standard gameplay frame until the map starts drawing.
+static IDirect3DDevice9* DeviceBelow(IDirect3DDevice9* dev);      // Raw::of, known further down
+namespace MenuHold {
+static IDirect3DTexture9* tex = nullptr; static IDirect3DSurface9* surf = nullptr; static UINT w = 0, h = 0;
+static DWORD keptAt = 0, since = 0; static int on = -1, whole = 0; static const BYTE* userPause = nullptr; static const BYTE* menuActive = nullptr;
+static void release() { if (surf) surf->Release(); if (tex) tex->Release(); surf = nullptr; tex = nullptr; w = h = 0; keptAt = since = 0; whole = 0; }
+static bool ready()
+{
+    if (on < 0) {
+        on = IniF("Pause", "MenuHold", 1) > .5f && !IsRemix();
+        if (on) {
+            uintptr_t at = FindPattern("0F B6 0D ? ? ? ? 0F B6 C0 0B C1"); if (at) userPause = *(const BYTE**)(at + 3);
+            at = FindPattern("80 3D ? ? ? ? ? 74 4B E8 ? ? ? ? 84 C0"); if (at) menuActive = *(const BYTE**)(at + 2);
+            Log("menu hold: %s (pause flag %p, menu flag %p)", userPause || menuActive ? "on" : "no flag found, off", (void*)userPause, (void*)menuActive);
+            if (!userPause && !menuActive) on = 0;
+        }
+    }
+    return on > 0;
+}
+static bool opening() { return (userPause && *userPause) || (menuActive && *menuActive); }
+// before our own menu is drawn; mapUp = our menu draws this frame, fade = how far it has come in, hud = the game drew its HUD in this picture.
+// The game drops the HUD (and our snow) one or two pictures before its menu flags are up: those pictures are not kept, the last whole one is shown.
+static void frame(IDirect3DDevice9* dev, IDirect3DSwapChain9* sc, bool mapUp, float fade, bool hud, bool loading)
+{
+    // A save load may start while there is a complete frame in the cache.
+    // Forget its contents without creating or freeing GPU resources during the load.
+    if (loading) { keptAt = since = 0; whole = 0; return; }
+    if (!ready() || (mapUp && fade > .995f) || ((!hud || mapUp) && !keptAt)) return;
+    IDirect3DSurface9* bb = nullptr; if (FAILED(sc->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &bb)) || !bb) return;
+    const DWORD now = GetTickCount(); const bool menu = mapUp || opening();
+    // In Reports1231G the gap starts with 3-6 no-HUD presents
+    // in a few milliseconds. The frontend flag can trail by up to 277 ms.
+    // Only bridge that burst until the first script tick, load or menu.
+    static DWORD gapTick = 0;
+    static int burst = 0;
+    bool bridge = false;
+    if (!menu && keptAt && (!hud || since)) {
+        DWORD heartbeat;
+        { std::lock_guard<std::mutex> l(g_m); heartbeat = g_frameTick; }
+        if (!since) {
+            gapTick = heartbeat;
+            if (!heartbeat || now - heartbeat >= 250u) {
+                burst = 0; keptAt = since = 0; whole = 0; bb->Release(); return;
+            }
+            burst = 1;
+        } else {
+            if (heartbeat != gapTick) burst = 0;
+            if (burst > 0 && burst < 3 && !hud && now - since <= 47u) ++burst;
+            // A short HUD-only Present can still contain the game's fade.
+            // Cover it while the script tick is unchanged. Resume gameplay on
+            // the very first new tick. Only a confirmed burst gets 350 ms.
+            bridge = (burst >= 3 && now - since < 350u) ||
+                     (burst > 0 && hud && now - since < 120u);
+        }
+    } else burst = 0;
+    if (!menu && hud && !bridge) {
+        // On the stock radar a HUD-only callback can briefly resume in the
+        // pre-menu gap. Don't replace the last complete image with that fade.
+        // Leave resumed gameplay alone and resume capture after the short gap.
+        if (since && keptAt && now - since < 120u) { bb->Release(); return; }
+        D3DSURFACE_DESC d = {}; bb->GetDesc(&d);
+        if (!surf || d.Width != w || d.Height != h) {
+            release();
+            if (SUCCEEDED(DeviceBelow(dev)->CreateTexture(d.Width, d.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex, nullptr)) && tex) { tex->GetSurfaceLevel(0, &surf); w = d.Width; h = d.Height; }
+        }
+        since = 0; if (whole < 1000) whole++;
+        if (surf && SUCCEEDED(dev->StretchRect(bb, nullptr, surf, nullptr, D3DTEXF_NONE))) keptAt = now; else keptAt = 0;
+    }
+    else if (surf && keptAt) {
+        if (!since) { since = now; if (now - keptAt > 1000 || whole < 10) keptAt = 0; whole = 0; }      // not a picture from long ago, nor of a HUD that comes and goes
+        if (keptAt && now - since < (mapUp ? 1500u : (menu || bridge) ? 350u : 120u)) { const HRESULT hr = dev->StretchRect(surf, nullptr, bb, nullptr, D3DTEXF_NONE);
+            if (bridge && (hud || now - since >= 120u)) {
+                static int extra = 0;
+                if (extra++ < 24) Log("menu hold: before flags, %u ms, hud %d copy %08X", now - since, hud, (unsigned)hr);
+            }
+            static int n = 0; static DWORD logged = 0;
+            if (logged != since && n < 40) { logged = since; ++n;
+            Log("menu hold: picture kept, %u ms (pause %d menu %d ours %d %.2f hud %d, %08X)", now - since, userPause ? *userPause : -1, menuActive ? *menuActive : -1, mapUp, fade, hud, (unsigned)hr); } }
+        else keptAt = 0;
+    }
+    bb->Release();
+}
+}
+// after our menu is drawn: its first picture still lacks the streets, the held one stays over it
+namespace MenuHold {
+static void cover(IDirect3DDevice9* dev, IDirect3DSwapChain9* sc, float fade)
+{
+    if (on <= 0 || fade > .6f || !surf || !keptAt || !since || GetTickCount() - since > 1500) return;
+    IDirect3DSurface9* bb = nullptr; if (FAILED(sc->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &bb)) || !bb) return;
+    dev->StretchRect(surf, nullptr, bb, nullptr, D3DTEXF_NONE); bb->Release();
+}
+}
+static void SsRelease() { if (g_ssSurf) { g_ssSurf->Release(); g_ssSurf = nullptr; } if (g_ssTex) { g_ssTex->Release(); g_ssTex = nullptr; } g_ssW = g_ssH = 0; FsRelease(); PmCacheRelease(); MenuHold::release(); }
 static size_t g_vMax;
 static float g_fade = 1.f;          // the whole map's fade (GTA VI shows and hides it with a short fade)
 // (patch_g8a) frosted glass: the world under the panel, halved three times (A 1/2, B 1/4, C 1/8)
@@ -2426,7 +2562,7 @@ static void RoundRect(Batch& b, float x0, float y0, float x1, float y1, float r,
 // (off the route), 1 left, 2 right, 3 keep left, 4 keep right, 5 U-turn, 6 the destination; dist = metres along the route
 static std::vector<float> g_turnRoute;
 static std::vector<Vec2> g_xrPts;      // (patch_g15c) the route ahead (world), every 5 m: detail buildings over it sink
-static void FindTurn(const std::vector<float>& xy, float px, float py, int& kind, float& dist)
+static void FindTurn(const std::vector<float>& xy, float px, float py, int& kind, float& dist, float heading)
 {
     kind = 0; dist = -1; const size_t n = xy.size() / 2; if (n < 2) return;
     size_t bi = 0; float bt = 0, bd = 1e18f;
@@ -2444,6 +2580,23 @@ static void FindTurn(const std::vector<float>& xy, float px, float py, int& kind
         if (d <= 0) return p[0];
         for (size_t i = 1; i < p.size(); i++) if (s[i] >= d) { const float t = (d - s[i - 1]) / std::max(1e-3f, s[i] - s[i - 1]); return { p[i - 1].x + (p[i].x - p[i - 1].x) * t, p[i - 1].y + (p[i].y - p[i - 1].y) * t }; }
         return p.back(); };
+    // The previous path can linger after a driver turns around. An instruction
+    // measured from the old first node can then stay fixed or grow as the car
+    // moves away. Keep the map route, but omit that card until the way ahead
+    // is consistent with the car. Do not manufacture a turn on a one-way road.
+    if (total >= 8.f) {
+        const Vec2 ahead = at(8.f);
+        const float h = heading * (3.14159265f / 180.f);
+        const float fx = -sinf(h), fy = cosf(h);
+        const float dx = ahead.x - p[0].x, dy = ahead.y - p[0].y;
+        const float next = (ahead.x - px) * fx + (ahead.y - py) * fy;
+        const float start = (p[0].x - px) * fx + (p[0].y - py) * fy;
+        // During a wide turn the nearest point can stay behind the driver
+        // by only a couple of metres even as the next segment recedes.
+        // Only relax this at the beginning of a path, never mid-route.
+        if (next < -4.f && ((bi == 0 && bt <= 0.001f && start < -1.5f) ||
+            (HypF(dx, dy) > 6.5f && dx * fx + dy * fy < -0.85f * HypF(dx, dy)))) return;
+    }
     auto turnAt = [&](size_t j) {
         const float W = 14.f; const Vec2 a = at(s[j] - W), c = at(s[j] + W);
         const float ax = p[j].x - a.x, ay = p[j].y - a.y, cx = c.x - p[j].x, cy = c.y - p[j].y;
@@ -2814,7 +2967,9 @@ struct VZM { float x, y, z, rhw; D3DCOLOR c; };
 // (1209m) per city chunk, worked out the first time the radar draws it: each vertex's ground (TerrZ) and each triangle's part
 // (+1, 0 = none) - the per-frame TerrZ / PartAt calls were half the pass (1.1 ms at street zoom in w1612)
 static std::vector<float> g_rcGZ; static std::vector<uint16_t> g_rcTP; static std::vector<uint8_t> g_rcReady;
+#include "winter/Year.h"
 #include "winter/Raw.h"
+static IDirect3DDevice9* DeviceBelow(IDirect3DDevice9* dev) { return Raw::of(dev); }
 #include "winter/Brew.h"
 #include "winter/CityCard.h"
 static void CityCardLose() { CityCard::lose(); }
@@ -4043,7 +4198,7 @@ static void Render(IDirect3DDevice9* dev)
     std::vector<float> route;
     float remaining = -1;
     GRoute gr[2]; { std::lock_guard<std::mutex> l(g_m); gr[0] = g_groute[0]; gr[1] = g_groute[1]; }
-    int gi = gr[0].xy.size() >= 4 ? 0 : gr[1].xy.size() >= 4 ? 1 : -1;
+    int gi = RouteSlot(gr,f.targetKind,f.tx,f.ty);
     RGB3 gameCore = { 0, 0, 0 }, gameRim = { 0, 0, 0 }; bool useGame = false;
     if (gi >= 0) {
         std::vector<float>& xy = gr[gi].xy; const size_t n = xy.size() / 2;
@@ -4079,17 +4234,21 @@ static void Render(IDirect3DDevice9* dev)
             gameCore = ROUTE[f.targetKind == 2 ? 2 : 1][0];
         gameRim = Mix(gameCore, { 255, 255, 255 }, 0.45f); useGame = true;
     }
-    if (useGame) g_turnRoute = route; else g_turnRoute.clear();      // (patch_g6a) the game's nodes for the turn card
+    g_turnRoute.clear();
     g_xrPts.clear();      // (patch_g15c)
     if ((useGame || (f.targetKind > 0 && f.targetKind < 5)) && !floodRoute) {
-        // ask for a new route when the target moved, every 1.5 s, or when the player left the line
-        bool ask = !useGame && (fabsf(g_routeTo[0] - f.tx) + fabsf(g_routeTo[1] - f.ty) > 4.f || now - g_routeTick > 1500);
+        // Check distance to segments below. Renew the fallback quickly after a missed turn.
+        static bool offRoute=false;
+        bool ask = !useGame && (fabsf(g_routeTo[0] - f.tx) + fabsf(g_routeTo[1] - f.ty) > 4.f ||
+            now - g_routeTick > (offRoute ? 350u : 1500u));
+        offRoute=false;
         if (ask) { std::lock_guard<std::mutex> l(g_wm); if (!g_routeWant) { g_routeWant = true; g_rq[0] = f.x; g_rq[1] = f.y; g_rq[2] = f.tx; g_rq[3] = f.ty; g_rq[4] = f.z-1.f; g_routeTo[0] = f.tx; g_routeTo[1] = f.ty; g_routeTick = now; g_wcv.notify_one(); } }
         if (!useGame) {
             std::lock_guard<std::mutex> l(g_rm);
             if (fabsf(g_routeFor[0]-f.tx)+fabsf(g_routeFor[1]-f.ty)<=4.f) route=g_route;
         }
         if (route.size() >= 4) {
+            g_turnRoute=route; // both the game and fallback paths are ordered from the driver
             // their tidy(), cached while the line is the same; then where it starts this frame
             static std::vector<Vec2> sm; static size_t sig = 0;
             // Every coordinate matters, especially the last turn. A 7-float stride
@@ -4119,6 +4278,8 @@ static void Render(IDirect3DDevice9* dev)
                 }
                 if (segD <= 22.f) { sd = segD; si = segK + 1; static int segLog = 0; if (segLog < 6) { segLog++; Log("route: he is on a long stretch (%.0f m from its line, the nearest node further) - drawn from him", segD); } }
             }
+            offRoute = !useGame && sd > 22.f;
+            if (offRoute) g_turnRoute.clear(); // hide the old arrow during fallback recalculation
             if (sd > 22.f) si = 0; else for (size_t i = 0; i < si; i++) if (HypF(sm[i].x - f.x, sm[i].y - f.y) < sd + 3.f) { si = i; break; }
             // (patch_g6c) lane guidance in a vehicle on the game's route: each point moved into the lane it should be in
             static std::vector<float> smOff; static size_t offSig = 0, offN = 0;
@@ -4530,17 +4691,23 @@ static void Render(IDirect3DDevice9* dev)
     // and above it the status row (the old name plate card is gone - GTA 6 shows none)
     {
         static int tkKind = 0, tkShowKind = 0, tkLast = -1, tkLog = 0; static float tkDist = -1, tkShowDist = 0, tkA = 0; static DWORD tkAt = 0, tkOnAt = 0; static bool tkOn = false;
-        const bool tkCan = cfg.turnCard && (f.flags & 2) && !(f.flags & 4) && useGame && g_turnRoute.size() >= 4;
-        if (!tkCan) tkKind = 0; else if (now - tkAt > 200) { tkAt = now; FindTurn(g_turnRoute, f.x, f.y, tkKind, tkDist); }
+        const bool tkCan = cfg.turnCard && (f.flags & 2) && !(f.flags & 4) && g_turnRoute.size() >= 4;
+        static float lastTx=0, lastTy=0;
+        static bool hadRoute=false;
+        const bool newTarget=tkCan && (!hadRoute || fabsf(lastTx-f.tx)+fabsf(lastTy-f.ty)>4.f);
+        if(newTarget){lastTx=f.tx;lastTy=f.ty;tkOn=false;tkA=0.f;}
+        hadRoute=tkCan;
+        if (!tkCan) {tkKind = 0;tkDist=-1.f;} else if (newTarget || now - tkAt >= 100) { tkAt = now; FindTurn(g_turnRoute, f.x, f.y, tkKind, tkDist, f.pedHeading); }
         bool nearT = false; if (tkKind > 0 && tkDist >= 0) nearT = tkOn ? (tkDist <= 260.f || now - tkOnAt < 2500) : tkDist <= 180.f;
-        static DWORD tkHold = 0;
-        if (cfg.dark == 2) {      // (patch_g8a) spec 5: on at 459 ft (140 m), counts down, "0 ft" held 0.75 s once the turn is passed
-            if (tkOn && !tkHold && (tkKind != tkShowKind || tkDist > tkShowDist + 25.f || tkKind == 0)) tkHold = now;
-            if (tkHold) { nearT = now - tkHold < 750; if (!nearT) tkHold = 0; }
-            else nearT = tkKind > 0 && tkDist >= 0 && tkDist <= (tkOn ? 260.f : 140.f);
-        }
+        // Never hold the previous arrow after the route has changed.
+        // The former zero-distance hold could display the opposite direction
+        // for another 750 ms after the solver had already supplied a new turn.
+        if (cfg.dark == 2)
+            nearT = tkCan && tkKind > 0 && tkDist >= 0 && tkDist <= (tkOn ? 260.f : 140.f);
         if (nearT && !tkOn) tkOnAt = now;
-        tkOn = nearT; if (tkOn && !tkHold) { tkShowKind = tkKind; tkShowDist = tkDist; } else if (tkHold) tkShowDist = 0.f;
+        tkOn = nearT;
+        if (tkOn) { tkShowKind = tkKind; tkShowDist = tkDist; }
+        else if (!tkCan || tkKind==0 || tkKind!=tkShowKind) tkA=0.f;
         if (tkOn && tkShowKind != tkLast && tkLog < 60) { tkLog++; Log("turn card: kind %d at %.0f m", tkShowKind, tkShowDist); }
         tkLast = tkOn ? tkShowKind : -1;
         tkA += ((tkOn ? 1.f : 0.f) - tkA) * (1.f - expf(-dt * 9.f)); if (tkA < 0.004f) tkA = 0.f;
@@ -5857,6 +6024,13 @@ static const char* const PL_ICON[PL_N] = { "rl_book", "rl_house", "rl_gun", "rl_
 // (p23) the rail measured on GTA 6 (1080p): a dark column x 22..92 from 18 px under the bar, the north arrow first (52 px under the bar),
 // then one row every 55.5 px
 static const float RL_X0 = 22.f, RL_X1 = 92.f, RL_TOP = 18.f, RL_Y0 = 52.f, RL_PITCH = 55.5f;
+// The same coordinates are used to draw and hit-test the map controls.
+static bool PlacesPanel(float x,float y,float top,float scale,int category,int rows) {
+    if (x < (RL_X1+8.f)*scale) return x >= RL_X0*scale && y>=top+RL_TOP*scale &&
+        y<=top+(RL_Y0+PL_N*RL_PITCH+34.f)*scale;
+    return category>=0 && x<(RL_X1+376.f)*scale && y>=top+8.f*scale &&
+        y<=top+(122.f+46.f*std::max(1,rows))*scale;
+}
 static float g_pmNorthRot = 0.f;      // the screen angle of north, for the rail's arrow
 static bool PausePadPresent();      // an XInput pad is plugged in: the legend shows its buttons
 static int PlCatOf(int sp)
@@ -5949,7 +6123,7 @@ static const char* NikoTabName()
     size_t n = (size_t)((sp && (!e || sp < e)) ? sp - p : e ? e - p : strlen(p)); if (n > 31) n = 31;
     memcpy(nm, p, n); nm[n] = 0; return nm;
 }
-static void NikoPageDraw(IDirect3DDevice9* dev, float W, float H, float S, float barH, const MMFrame& f, const float* money)
+static void NikoPageDraw(IDirect3DDevice9* dev, float W, float H, float S, float barH, const MMFrame& f, const double* money)
 {
     const UIRect wuv = WhiteUV();
     auto fill = [&](Batch& b, float x0, float y0, float x1, float y1, D3DCOLOR c) {
@@ -6196,7 +6370,7 @@ static void RenderPauseMap(IDirect3DDevice9* dev)
     g_pmWasOpen = want;
     if (!want && g_pauseFade < 0.25f) g_pmInit = false;      // the next open snaps back to the player
     if (g_pauseFade < 0.01f) return;
-    MMFrame f; std::vector<Blip> blips; float money[6]; char area[64];
+    MMFrame f; std::vector<Blip> blips; double money[6]; char area[64];
     { std::lock_guard<std::mutex> l(g_m); f = g_frame; blips = g_blips; memcpy(money, g_money, sizeof money); memcpy(area, g_area, 64); }
     // Between visits the game can clear a completed waypoint, or a script can
     // replace it. Never carry the previous menu's pin into that new trip.
@@ -7021,7 +7195,7 @@ static void RenderPauseMap(IDirect3DDevice9* dev)
         const float chipX0 = 104.f * S, chipX1 = 290.f * S, chipY0 = 888.f * S, chipY1 = 928.f * S;
         const bool cardUp = g_pmFocusSet;      // (p66) no card at rest      // (2026-12-08) the card is only up on a selected place or the marker, so only then does it take room
         // (2026-12-08) the key legend at the bottom right is chrome too: with the old wedge gone nothing else kept a name out of it
-        const float lgX0 = W - 236.f * S, lgY0 = H - 44.f * S - 8.f * 40.f * S, lgX1 = W - 8.f * S, lgY1 = H - 24.f * S;
+        const float lgX0 = W - 285.f * S, lgY0 = H - 381.f * S, lgX1 = W - 8.f * S, lgY1 = H - 24.f * S;
         auto blocked = [&](float x0, float y0, float x1, float y1) { return (cardUp && x0 < cardX1 && x1 > cardX0 && y0 < cardY1 && y1 > cardY0) || (x0 < chipX1 && x1 > chipX0 && y0 < chipY1 && y1 > chipY0)
             || (x0 < lgX1 && x1 > lgX0 && y0 < lgY1 && y1 > lgY0); };
         struct LP { int i; float sx, sy; };
@@ -7155,8 +7329,8 @@ static void RenderPauseMap(IDirect3DDevice9* dev)
     // ---------------------------------------------------------------- the route, thin, over the map
     dev->SetTexture(0, g_uiTex); UiSampler(dev);      // (p88) as the names' flush left it before
     {
-        static GRoute pRoute[2]; static DWORD pRouteAt = 0;      // the pause stops the game's route feed: keep the last one, as GTA 6's pause map does
-        if (InterlockedExchange((LONG*)&g_pmDropRoute, 0)) { pRoute[0].xy.clear(); pRoute[1].xy.clear(); pRouteAt = 0; }      // ... unless the marker it led to is gone
+        static GRoute pRoute[2]; static DWORD pRouteAt[2] = {};      // the pause stops the game's route feed: keep the last one, as GTA 6's pause map does
+        if (InterlockedExchange((LONG*)&g_pmDropRoute, 0)) { pRoute[0].xy.clear(); pRoute[1].xy.clear(); pRouteAt[0]=pRouteAt[1]=0; }      // ... unless the marker it led to is gone
         // (p70) GTA 6 draws the way to a destination the moment it is set. The game's route only runs once the menu closes (its feed
         // stops with the pause), so a destination set in this pause gets ours, A* on roads.bin from where Niko stands
         std::vector<float> xyCopy[3];
@@ -7179,9 +7353,9 @@ static void RenderPauseMap(IDirect3DDevice9* dev)
         bool gameLeads = false;
         { std::lock_guard<std::mutex> l(g_m);
         const DWORD nowR = GetTickCount();
-        if (nowR - pRouteAt > 120000) { pRoute[0].xy.clear(); pRoute[1].xy.clear(); }
         for (int gi = 0; gi < 2; gi++) {
-            if (g_groute[gi].xy.size() >= 4) { pRoute[gi] = g_groute[gi]; pRouteAt = nowR; }
+            if (nowR - pRouteAt[gi] > 120000) pRoute[gi].xy.clear();
+            if (g_groute[gi].xy.size() >= 4) { pRoute[gi] = g_groute[gi]; pRouteAt[gi] = nowR; }
             xyCopy[gi] = g_groute[gi].xy.size() >= 4 ? g_groute[gi].xy : pRoute[gi].xy;
             const size_t n = xyCopy[gi].size(); if (n < 4) continue;
             // The engine may deliver the route in either direction.
@@ -7951,11 +8125,12 @@ static void RenderPauseMap(IDirect3DDevice9* dev)
         // (p23) GTA 6's legend, measured: five rows 52 px apart, the last one's middle 43 px over the bottom, words white on a dark
         // stroke ending 80 px from the right edge, a white button disc centred 54 px in. The pan/zoom/turn/tilt keys are in the README.
         const bool pad = PausePadPresent();
-        const char* LAB[5] = { "RECENTER", g_pause3D ? "2D VIEW" : "3D VIEW", "ADD MARKER", "SET DESTINATION", "EXIT" };
-        const char* KEY[5] = { pad ? "Y" : "R", pad ? "X" : "V", pad ? "A" : "CLICK", pad ? "A" : "ENTER", pad ? "B" : "ESC" };
-        const bool off[5] = { false, ppm < 0.75f, g_pmFocusSet, !g_pmFocusSet, false };      // as GTA 6 greys the one the cursor has no use for; (p94) and 2D VIEW pulled right back, where its map is flat either way (tweet 8.0 / 12.4 s)
+        const char* LAB[7] = { "SWITCH TABS", "PLACES", "RECENTER", g_pause3D ? "2D VIEW" : "3D VIEW", "ADD MARKER", "SET DESTINATION", "EXIT" };
+        const char* KEY[7] = { "LEFT / RIGHT", "TAB", pad ? "Y" : "R", pad ? "X" : "V", pad ? "A" : "CLICK", pad ? "A" : "ENTER", pad ? "B" : "ESC" };
+        const bool off[7] = { false, false, false, ppm < 0.75f, g_pmFocusSet, !g_pmFocusSet, false };      // as GTA 6 greys the one the cursor has no use for; (p94) and 2D VIEW pulled right back, where its map is flat either way (tweet 8.0 / 12.4 s)
         static Batch HD; HD.v.clear();
-        PauseLegendRows(HD, HT, LAB, KEY, off, 5, W, H - 43.f * S, S);
+        const int skip=pad?2:0;
+        PauseLegendRows(HD, HT, LAB+skip, KEY+skip, off+skip, 7-skip, W, H - 43.f * S, S);
         Flush(dev, HD); dev->SetTexture(0, g_f2Tex); UiSampler(dev); Flush(dev, HT); dev->SetTexture(0, g_uiTex); UiSampler(dev);
     }
     MenuMouse::finish(dev,cardsOn,mbOn && !cardsGo && g_ptAlert,barH);
@@ -9602,7 +9777,7 @@ static void PageTextDraw(IDirect3DDevice9* dev, float W, float H, float S, int t
         const Glyph* G = (side || setP) ? GLY3 : GLY2;      // (p77) t355: the settings rows in the regular face too, as GTA IV wrote them
         if (!side && !setP) for (int k = 0; k < n; k++) s[k] = (char)toupper((unsigned char)s[k]);
         if (setP) { bool low = false; for (int k = 0; k < n; k++) if (islower((unsigned char)s[k]) || isdigit((unsigned char)s[k])) low = true;      // (w1551) "8192 MB" stays MB
-            if (!low && n >= 4) for (int k = 1; k < n; k++) if (isalpha((unsigned char)s[k]) && isalpha((unsigned char)s[k - 1])) s[k] = (char)tolower((unsigned char)s[k]); }      // GTA IV's lone QUIT
+            if (!low && n >= 4 && strcmp(s, "AMD FSR")) for (int k = 1; k < n; k++) if (isalpha((unsigned char)s[k]) && isalpha((unsigned char)s[k - 1])) s[k] = (char)tolower((unsigned char)s[k]); }      // GTA IV's lone QUIT
         if (setP && tab == 6 && a.x0 > 900.f * S) { const size_t was = strlen(setNote);      // its note can take two lines: keep both, not only the last ("performance.")
             if (was + strlen(s) + 2 < sizeof setNote) { if (was) strcat(setNote, " "); strcat(setNote, s); } continue; }      // GTA IV's own note: under our description
         if (setP) setTop = std::min(setTop, a.y0);
@@ -10904,6 +11079,7 @@ static float PauseTopNear(float fx, float fy, float dx, float dy, float len)
 static void PauseMapInput(IDirect3DDevice9* dev, float dt, float S, float W, float H, float barH, float px, float py)
 {
     bool padPan=false; float padTx0=0,padTy0=0,padWx=0,padWy=0,padLx=0,padLy=0;
+    const int categoryAtStart=g_plCat;
     const bool fresh=g_mapInputFresh;
     g_mapInputFresh=false;
     const BYTE* ks = PauseKeys(dev);
@@ -10944,12 +11120,12 @@ static void PauseMapInput(IDirect3DDevice9* dev, float dt, float S, float W, flo
     {
         float mx = 0, my = 0; long wheel = 0; bool left = false;
         if (!g_pmCurInit) { g_pmCurInit = true; g_pmCurX = W * 0.5f; g_pmCurY = H * 0.5f; }
-        static bool ml = false; static float drag = 0;
+        static bool ml = false, panelPress=false; static float drag = 0;
         if (cfg.menuMouse) MenuMouse::mapInput(mx,my,wheel,left,barH,ml);
         else PauseReadMouse(dev,mx,my,wheel,left);
         const float now = std::max(0.05f, g_pmzNow);      // what is on screen, not where the zoom is heading
         if (fresh) { ml=false; mx=my=0; wheel=0; }
-        if (left && ml) {
+        if (left && ml && !panelPress) {
             // Drag the paper under the pointer, including after a rotation.
             PCam c=PauseCam(g_pmx,g_pmy,now,g_pmPitch,g_pmYaw,W,H,barH);
             float x,y;
@@ -10958,24 +11134,26 @@ static void PauseMapInput(IDirect3DDevice9* dev, float dt, float S, float W, flo
         }
         if (std::fabs(mx) + std::fabs(my) > 0.5f) g_pmCurMoved = true;
         g_pmCurX = std::max(4.f, std::min(W - 4.f, g_pmCurX + mx)); g_pmCurY = std::max(barH + 4.f, std::min(H - 4.f, g_pmCurY + my));
-        if (left && !ml) drag = fresh ? 7.f : 0.f; // ignore a release from a prior page
-        if (left) drag += std::fabs(mx) + std::fabs(my);
-        const float railX = g_plCat >= 0 ? 476.f * S : 100.f * S;      // the rail, and the places list when it is open
-        const bool overChrome = g_pmCurX > W * 0.62f || g_pmCurX < railX;      // the panel, the card, the legend: not the map
-        if (!left && ml && drag < 7.f && g_pmCurMoved && g_pmCurX < railX) {      // (2026-12-08 night) a click on the rail or a list row
-            const float ry0 = barH + 14.f * S;
-            if (g_pmCurX < 100.f * S) {
-                const int i = (int)floorf((g_pmCurY - (barH + (RL_Y0 + RL_PITCH * 0.5f) * S)) / (RL_PITCH * S));      // (p23) the rail's rows
-                if (i >= 0 && i < PL_N) { g_plCat = g_plCat == i ? -1 : i; Log("pause map: places %s (click)", g_plCat >= 0 ? PL_TITLE[g_plCat] : "closed"); }
-            } else {
-                const int i = (int)floorf((g_pmCurY - (ry0 + 64.f * S)) / (46.f * S));
-                if (i >= 0 && i < g_plRowsN) { g_plSel = i; g_plFly = true; g_plFlyX = g_plRows[i].x; g_plFlyY = g_plRows[i].y; }
+        const bool panel=PlacesPanel(g_pmCurX,g_pmCurY,barH,S,g_plCat,g_plRowsN);
+        if (left && !ml) { drag = fresh ? 1000.f : 0.f; panelPress=panel; }
+        else if (left && ml) drag += std::fabs(mx) + std::fabs(my);
+        const bool released=!left && ml && drag < std::max(7.f,7.f*S) && g_pmCurMoved;
+        const bool card=g_pmCardOn && g_pmCurX>=g_pmCardR[0] && g_pmCurY>=g_pmCardR[1] &&
+            g_pmCurX<=g_pmCardR[2] && g_pmCurY<=g_pmCardR[3];
+        const bool legend=g_pmCurX>=W-285.f*S && g_pmCurY>=H-381.f*S;
+        if (released && panel && panelPress) {
+            if (g_pmCurX < (RL_X1+8.f)*S) {
+                const int i=(int)floorf(((g_pmCurY-barH)/S-RL_Y0)/RL_PITCH-.5f);
+                if (i>=0 && i<PL_N) { g_plCat=g_plCat==i?-1:i; g_plSel=0; }
+            } else if (g_plRowsCat==g_plCat) {
+                const int i=(int)floorf(((g_pmCurY-barH)/S-78.f)/46.f);
+                if (i>=0 && i<g_plRowsN) { g_plSel=i; g_plFly=true; g_plFlyX=g_plRows[i].x; g_plFlyY=g_plRows[i].y; }
             }
         }
-        if (!left && ml && drag < 7.f && g_pmCurMoved && g_pmCurX>=railX) {      // a click, not a drag: drop the waypoint under the cursor
+        if (released && !panel && !panelPress && !legend && !card) {
             const PCam c2 = PauseCam(g_pmx, g_pmy, g_pmzNow, g_pmPitch, g_pmYaw, W, H, barH); float wx2, wy2;
             if (PauseOnPin(c2,g_pmCurX,g_pmCurY,S)) { PauseWpClear(); Log("pause map: clicked pin cleared"); }
-            else if (!overChrome && ClickOnRoad(c2, g_pmCurX, g_pmCurY, wx2, wy2)) { PauseWpSet(wx2, wy2); Log("pause map: waypoint %.0f %.0f", wx2, wy2); }
+            else if (ClickOnRoad(c2, g_pmCurX, g_pmCurY, wx2, wy2)) { PauseWpSet(wx2, wy2); Log("pause map: waypoint %.0f %.0f", wx2, wy2); }
         }
         ml = left;
         if (wheel) g_pmz *= powf(1.12f, std::max(-120L, std::min(120L, wheel)) / 120.f);      // one notch is one step, whatever the driver reports
@@ -10990,7 +11168,7 @@ static void PauseMapInput(IDirect3DDevice9* dev, float dt, float S, float W, flo
         // leaves its own map focus) and ESC never closed it
         if (es && !eb && g_plCat >= 0) { g_plCat = -1; g_plSel = 0; g_escEat = true; Log("pause map: places closed (ESC)"); }
         eb = es;
-        if (g_plCat >= 0 && g_plRowsN > 0) {
+        if (g_plCat >= 0 && g_plRowsCat == g_plCat && g_plRowsN > 0) {
             if (un && !up) g_plSel = (g_plSel + g_plRowsN - 1) % g_plRowsN;
             if (dnn && !dn) g_plSel = (g_plSel + 1) % g_plRowsN;
         }
@@ -10998,8 +11176,9 @@ static void PauseMapInput(IDirect3DDevice9* dev, float dt, float S, float W, flo
     }
     {   // (ata_pauseMap) ENTER sets the waypoint on the place in the ring, as the reference's card does (and as A does on the pad)
         static bool ent = false; const bool en = down(DIK_RETURN) || down(0x9C);
-        if (en && !ent) {
-            const bool rowOn = g_plCat >= 0 && g_plSel >= 0 && g_plSel < g_plRowsN;
+        if (en && !ent && !fresh && categoryAtStart == g_plCat && (g_plCat < 0 ||
+            (g_plRowsCat == g_plCat && g_plSel >= 0 && g_plSel < g_plRowsN))) {
+            const bool rowOn = g_plCat >= 0;
             const bool onRow = rowOn && g_pmFocusSet && HypF(g_pmFocusX - g_plRows[g_plSel].x, g_pmFocusY - g_plRows[g_plSel].y) < 3.f;
             if (rowOn && !onRow) { g_plFly = true; g_plFlyX = g_plRows[g_plSel].x; g_plFlyY = g_plRows[g_plSel].y; Log("pause map: fly to %s %.0f %.0f", g_plRows[g_plSel].name, g_plFlyX, g_plFlyY); }
             else if(g_pmWpSet && HypF((g_pmFocusSet?g_pmFocusX:g_pmx)-g_pmWpX,(g_pmFocusSet?g_pmFocusY:g_pmy)-g_pmWpY)<1.5f){PauseWpClear();Log("pause map: Enter cleared focus");}
@@ -11118,6 +11297,8 @@ static void PausePrefetch(IDirect3DDevice9* dev)
     for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { const int ax = tx + i, ay = ty + j; if (ax < 0 || ay < 0 || ax >= TNX || ay >= TNY) continue;
         const int id = ay * TNX + ax; if (tileHas[id]) PauseTileTex(dev, id); }
 }
+static LONG g_hudPic = -9;
+static bool HudInPicture() { return g_hudPic == g_presents - 1; }
 static void PausePresent(IDirect3DSwapChain9* sc)     // the swap chain's present is the one the game uses
 {
     __try {
@@ -11125,7 +11306,7 @@ static void PausePresent(IDirect3DSwapChain9* sc)     // the swap chain's presen
         { IDirect3DDevice9* game = g_devGlobal ? *(IDirect3DDevice9**)g_devGlobal : nullptr; if (game) { LeanTick(game); WinterEarly(game); } }
         if (cfg.pauseMap) {
             const bool byteOn = *(BYTE*)VA(0x11609F6) != 0;
-            if (byteOn && !g_pauseUp) { g_pauseTab = 0; g_pmLoading = false; g_charTab = false; g_charLeaveAt = 0; g_tabPrev = -1; g_cardSel = 0; g_cardGoAt = 0; }      // the menu opens on its Map tab (p74: never on the NIKO page)
+            if (byteOn && !g_pauseUp) { if (MenuHold::on > 0) g_pauseFade = 0.f; g_pauseTab = 0; g_pmLoading = false; g_charTab = false; g_charLeaveAt = 0; g_tabPrev = -1; g_cardSel = 0; g_cardGoAt = 0; }      // the menu opens on its Map tab (p74: never on the NIKO page)
             static int miss = 0;
             if (byteOn) { g_pauseUp = true; miss = 0; }
             else if (g_stablePages && g_pauseUp && g_mbDrew && PausePages::heartbeat == g_frameTick) miss = 0;
@@ -11144,7 +11325,8 @@ static void PausePresent(IDirect3DSwapChain9* sc)     // the swap chain's presen
                 g_pmCacheValid=false; g_pageSubId=-1;
                 MenuHints::release();
             }
-            g_pgOurs = true; if (g_pauseUp) PausePass(dev, sc); else { PausePrefetch(dev); g_mbArm = false; } g_pgOurs = false;
+            MenuHold::frame(dev, sc, g_pauseUp, g_pauseFade, HudInPicture(), g_pmLoading);
+            g_pgOurs = true; if (g_pauseUp) { PausePass(dev, sc); if (!g_pmLoading) MenuHold::cover(dev, sc, g_pauseFade); } else { PausePrefetch(dev); g_mbArm = false; } g_pgOurs = false;
             if (!g_pauseUp || !MenuMouse::known(g_pageSubId) || g_pmLoading) MenuMouse::close();
             g_mbDrew = false; g_mbDone = !g_mbArm; g_pfStripeN = 0; g_pfPillDone = false; g_stPillNow = false; g_ptN = 0;
         }
@@ -12043,11 +12225,12 @@ static void CompositeSafe(IDirect3DDevice9* dev) { __try { HotTrack::composite(d
 static void PartTexFrameSafe(IDirect3DDevice9* dev) { __try { PartTexFrame(dev); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 3) Log("mod shop paint: exception"); } }
 // (1.5, 2026-12-26) the winter reads the game's draws through these; with the HUD hidden from the start of a session nothing had made them
 static void WinterHooks(IDirect3DDevice9* dev) { NeonHook(dev); FlameHook(dev); WorkshopDrawInit(dev); GlowHook(dev); }
+static bool g_winterUnder = false;      // draw thread: the winter of this picture already lies under GTA IV's own HUD
 static void RenderHud(IDirect3DDevice9* dev)
 {
     const bool wo = g_worldOnly;      // (NX3) the game's HUD is hidden: the world layer alone
     ResetHookSafe(dev);      // (1.2.1) also with the HUD hidden: the pause map needs the Present hook whatever the HUD shows
-    if (!wo) PhoneHookSafe(dev);
+    if (!wo) { g_hudPic = g_presents; PhoneHookSafe(dev); }
     CompositeSafe(dev);
     PartTexFrameSafe(dev);      // (1.2: the mod shop's paint colours)
     if (!wo) {
@@ -12056,9 +12239,9 @@ static void RenderHud(IDirect3DDevice9* dev)
     GlowHook(dev);      // (patch_glow)
     }
     else if (WinterEverywhere()) WinterHooks(dev);
-    if (!wo || (WinterEverywhere() && WinterFed())) WinterHud(dev);      // (1.5) also in the world-only pass: it is snow, not HUD
+    if (!g_winterUnder && (!wo || (WinterEverywhere() && WinterFed()))) WinterHud(dev);      // (1.5) also in the world-only pass: it is snow, not HUD
     if (!wo) CarGlowOverlaySafe(dev);      // (patch_glow6)
-    float m[6]; DWORD mt; { std::lock_guard<std::mutex> l(g_m); memcpy(m, g_money, sizeof m); mt = g_moneyTick; }
+    double m[6]; DWORD mt; { std::lock_guard<std::mutex> l(g_m); memcpy(m, g_money, sizeof m); mt = g_moneyTick; }
     { static DWORD logAt = 0; static int calls = 0, why[4] = { 0 }; calls++;
       if (GetTickCount() - mt > 500) why[0]++; else if (m[3] <= 0.01f && m[5] <= 0.01f) why[1]++; else if (!g_uiTex) why[2]++; else if (UI.find("mring") == UI.end() || UI.find("wallet") == UI.end()) why[3]++;
       if (GetTickCount() - logAt > 10000) { logAt = GetTickCount(); Log("money hud: %d calls, skipped stale %d hidden %d notex %d noatlas %d (last a %.2f popup %.2f)", calls, why[0], why[1], why[2], why[3], m[3], m[5]); calls = 0; memset(why, 0, sizeof why); } }
@@ -12405,7 +12588,7 @@ static void RenderHud(IDirect3DDevice9* dev)
         if (rad[1][0]) line(rad[1], w2, 30.f, s2, RGBA(245, 245, 247, ra));
         if (rad[2][0]) line(rad[2], w3, 53.f, s3, RGBA(190, 192, 200, ra));
     }
-    const float a = moneyOn ? std::min(1.f, m[3]) : 0.f;
+    const float a = moneyOn ? std::min(1.f, (float)m[3]) : 0.f;
     if (a > 0.01f) {
         const float right = E, sc = 13.7f * u / 29.1f, D = 23.f * u;
         auto row = [&](double val, double cap, RGB3 c, const UIRect& icon, float y) {
@@ -12417,12 +12600,12 @@ static void RenderHud(IDirect3DDevice9* dev)
             arc(ix, cy, D, (float)(val / cap), c, a);
             Sprite(H, icon, ix, cy, D * 0.5f / 0.8f, D * 0.5f / 0.8f, 0, empty ? RGBA(142, 142, 148, a) : RGBA(255, 255, 255, a), false);
         };
-        const float y0 = m[2] * u;
+        const float y0 = (float)m[2] * u;
         row(m[0], 20000.0, { 139, 224, 154 }, wal, y0);
         row(m[1], 250000.0, { 151, 201, 206 }, bnk, y0 + 27.f * u);
     }
-    const float pa = moneyOn ? std::min(1.f, m[5]) : 0.f;
-    if (pa > 0.01f && fabsf(m[4]) >= 0.5f) {
+    const float pa = moneyOn ? std::min(1.f, (float)m[5]) : 0.f;
+    if (pa > 0.01f && fabs(m[4]) >= 0.5) {
         const float right = E, sc = 15.f * u / 29.1f, D = 17.f * u, cy = 300.f * u + 11.5f * u;
         money(fabs(m[4]), t + 1); t[0] = m[4] > 0 ? '+' : '-';
         const float tw = TextWidth(t, sc); const RGB3 c = m[4] > 0 ? RGB3{ 139, 224, 154 } : RGB3{ 232, 90, 90 };
@@ -12546,6 +12729,7 @@ static void WorldLog(bool full, bool worldQ)
 // the minimap off (VIMinimap.ini / the options' "Minimap" line): the game draws its own radar, but the money rows, stars,
 // radio strip and option panels still come from this plugin - they get a draw command of their own (Nexus bug 1177261:
 // "turning off minimap makes the option overlay not appear")
+static volatile bool g_presentHooked = false;      // (1.2.1) set by HooksCb once ResetHook ran
 static void __cdecl HudOnlyCb()
 {
     if (!g_devGlobal) return;
@@ -12553,6 +12737,13 @@ static void __cdecl HudOnlyCb()
     static bool first = true; if (first) { first = false; Log("hud-only draw command (minimap off), device %p", dev); }
     CfgWatch(); g_hudPassTick = GetTickCount();
     __try { RenderHud(dev); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 3) Log("hud exception (minimap off)"); }
+}
+// The same pass after WinterOnly: the snow is drawn once, before GTA IV's radar and money, never over them.
+static void __cdecl HudOverWinterCb()
+{
+    g_winterUnder = g_presentHooked;      // WinterOnlyCb waits for the Reset hook as well
+    HudOnlyCb();
+    g_winterUnder = false;
 }
 static bool HudFresh()
 {
@@ -12563,7 +12754,6 @@ static bool HudFresh()
     return false;
 }
 static bool HudWanted() { return g_devGlobal && !*(BYTE*)VA(0x11609F6) && HudFresh(); }
-static volatile bool g_presentHooked = false;      // (1.2.1) set by HooksCb once ResetHook ran
 static void __cdecl HooksCb()
 {   // (1.2.1, Nexus: GTA IV's pause menu stayed, the phone screen vanished) with GTA IV's radar or HUD switched off in its Display
     // settings the HUD pass never ran, and the Present / phone hooks were only made there: they are made from here as well
@@ -12589,29 +12779,48 @@ static void __cdecl WinterOnlyCb()
     static bool first = true; if (first) { first = false; Log("winter-only draw command (no HUD pass), device %p", dev); }
     __try { WinterHooks(dev); WinterHud(dev); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 3) Log("hud exception (winter only)"); }
 }
-static void WinterOnly(int why)      // game thread, in the radar's slot of the list, never beside another pass of ours
+static bool WinterOnly(int why)      // game thread, in the radar's slot of the list, never beside another pass of ours
 {
-    if (!WinterEverywhere() || !WinterFed() || !g_devGlobal || *(BYTE*)VA(0x11609F6)) return;
-    if (*(BYTE*)VA(0x1161518) && ((BYTE(__fastcall*)(void*, void*))VA(0x8B7980))((void*)VA(0x1161518), nullptr) >= 250) return;      // the screen is faded out
+    if (!WinterEverywhere() || !WinterFed() || !g_devGlobal || *(BYTE*)VA(0x11609F6)) return false;
+    if (*(BYTE*)VA(0x1161518) && ((BYTE(__fastcall*)(void*, void*))VA(0x8B7980))((void*)VA(0x1161518), nullptr) >= 250) return false;      // the screen is faded out
     if (why == 1) AddDC((void*)VA(0xE4E1B0));      // the radar's own state setup, which the game left out: the same start as in the HUD pass
     AddDC((void*)&WinterOnlyCb);
     static int n = 0, w[8] = { 0 }; static DWORD at = 0; n++; w[why & 7]++;
     if (GetTickCount() - at > 10000) { at = GetTickCount(); Log("winter without HUD: %d pictures (no script picture %d, stopped by check 1:%d 2:%d 3:%d 4:%d 5:%d 6:%d)", n, w[0], w[1], w[2], w[3], w[4], w[5], w[6]); n = 0; for (auto& x : w) x = 0; }
+    return true;
 }
 static void LateSites();
 static void ScriptCount();
+// The game calls this site even if no IV6 map frame was submitted. Resolve
+// the existing device global here, before queuing any renderer callbacks.
+static void LocateDrawDevice()
+{
+    const uintptr_t at = FindPattern("FF 35 ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 83 C4 ? 85 C0");
+    if (at) g_devGlobal = *(uintptr_t*)(at + 2);
+    Log("device pattern at %p -> global %p (device %p)", (void*)at, (void*)g_devGlobal, g_devGlobal ? *(void**)g_devGlobal : nullptr);
+    LogStage("R5 device global %s", g_devGlobal ? "found" : "NOT found (no HUD drawing)");
+}
 static void __cdecl Radar_hk()
 {
-    if (InterlockedIncrement(&g_radarCalls) == 1) { LogStage("R4 the game's radar draw reached VIMinimap (first frame)"); LateSites(); }
+    if (InterlockedIncrement(&g_radarCalls) == 1) {
+        LogStage("R4 the game's radar draw reached VIMinimap (first frame)");
+        LateSites();
+        __try { LocateDrawDevice(); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { g_devGlobal = 0; Log("R5 device lookup failed"); }
+    }
     ScriptCount();
     if (!g_presentHooked && g_devGlobal) { __try { AddDC((void*)&HooksCb); } __except (EXCEPTION_EXECUTE_HANDLER) { g_presentHooked = true; Log("hooks draw command: exception"); } }
     WinterGameThread();
     __try { if (Frost::WinterCapture()) AddDC(Frost::LivePose::marker()); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 3) Log("winter: car pose capture exception"); }
     if (!Active())
     {
-        bool set = true; __try { set = !WinterEverywhere() || ((bool(__cdecl*)())VA(0x905320))(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        // Radar_og queues GTA IV's radar, money, stars and weapon together. Our snow covers
+        // the whole picture, so it is queued first, with the state setup it starts from.
+        bool snow = false;
+        __try { snow = WinterOnly(1); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) Log("winter under the game's HUD: hook exception"); }
         Radar_og();
-        __try { if (HudWanted()) AddDC((void*)&HudOnlyCb); else WinterOnly(set ? 0 : 1); }
+        __try { if (HudWanted()) AddDC(snow ? (void*)&HudOverWinterCb : (void*)&HudOnlyCb); }
         __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) Log("hud-only hook exception"); }
         return;
     }
@@ -13796,6 +14005,7 @@ static bool DelayedIde(const char* path)
     char buf[128]; sprintf_s(buf, "DELAYED_IDE %s", path);      // the reader cuts the line up in place
     __try { ((DataLine_t)VA(0x9DA1E0))(*(void**)VA(0x1BB5628), buf); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+#include "EpisodeShare.h"
 static void __cdecl IdeLoad_hk(const char* path)
 {
     char line[128]; strncpy_s(line, path ? path : "?", _TRUNCATE);      // before the call: the reader reuses this buffer for the file's lines
@@ -13815,6 +14025,7 @@ static void __cdecl IdeLoad_hk(const char* path)
         const int ok = last ? DelayedIde(g_extraIde[i]) : IdeCall(g_extraIde[i]); if (ok && strstr(g_extraIde[i], "iv6life")) g_lifeModels = true; Log("extra definitions %s: %s", g_extraIde[i], !ok ? "FAILED (exception)" : last ? "listed, read after the game's map" : "read"); }
     if (!last && ModelsEnd() > before) g_ideOurs[ep] = ModelsEnd() - before;
     if (last) Log("extra definitions: our models come last, the game's numbers stay its own"); else Log("extra definitions: %d models of ours before the game's own (ModelsLast %d)", g_ideOurs[ep], g_safety.modelsLast);
+    IV6Episodes::Load(ep);
     if (ep != 0) { LogStage("R2 added definitions done (episode)"); return; }
     __try { GarageAdd(); } __except (EXCEPTION_EXECUTE_HANDLER) { g_garageLoad = false; Log("import garage: exception - cars not added this load"); }
     LogStage("R2 added definitions done (garage %s)", g_garageLoad ? "added" : "not added");
@@ -13840,7 +14051,12 @@ static void HookIde(const std::string& game)
         sprintf_s(g_extraIde[g_extraIdeN++], "common:/data/%s", f);
     }
     HookGarage(game);
-    if (!g_extraIdeN && !g_garageFiles) { Log("extra definitions: none installed"); return; }
+    IV6Episodes::enabled = IV6Episodes::Prepared(game);
+    if (IV6Episodes::enabled) {
+        g_vanillaCars = 179;
+        Log("IV6 episodes: active catalog, %d vehicles",g_vanillaCars);
+    }
+    if (!g_extraIdeN && !g_garageFiles && !IV6Episodes::enabled) { Log("extra definitions: none installed"); return; }
     static const char* const thenIde = "Extra models and the Import Garage are not loaded";
     if (IsBadReadPtr((void*)VA(0x9D6374), 6) || *(BYTE*)VA(0x9D6374) != 0x56 ? !Site::back(0x9D6374, "extra definitions", thenIde)
         : !Site::call(0x9D6375, 0x9D7BD0, (void*)&IdeLoad_hk, (void**)&g_ideLoad, "extra definitions", thenIde)) { g_extraIdeN = 0; g_garageFiles = false; return; }
@@ -14866,7 +15082,7 @@ static void Init()
     RunStage("S7j", "general heap", &Frost::Budget::heap);
     RunStage("S7i", "loader arena", &Frost::Budget::arena);
     const bool radar = RunStage("S8", "radar hook", &StRadar);      // starts the hook library too
-    if (Frost::Dry::on && !RunStage("S8a", "winter off", &Frost::Dry::archives)) Frost::Dry::on = false;
+    if ((IV6Episodes::enabled || Frost::Dry::on) && !RunStage("S8a", "vehicle and winter archives", &IV6Episodes::Start)) { Frost::Dry::on = false; IV6Episodes::enabled = false; }
     if (!radar || !g_radarOk) { LogStage("S8 no radar hook - no HUD (the game's own radar)"); return; }
     RunStage("S8a2", "save book", &StSaveBook);      // after S8: MinHook is started there. Before it the bank per save never came on (MinHook 2, all sessions up to Snow1549)
     RunStage("S8b", "object tally guard", &StObjTallyGuard);
