@@ -144,6 +144,36 @@ static int RouteSlot(const GRoute (&routes)[2],int kind,float tx,float ty) {
     const float second=gap(routes[1].xy);
     return second<150.f && second+4.f<gap(routes[0].xy)?1:0;
 }
+// A new player waypoint can arrive before its GPS route. Do not adopt
+// a previous waypoint or a mission trip merely because it is the only slot.
+// Use the existing road solver until the engine offers a matching trip.
+static int PinRouteSlot(const GRoute (&routes)[2],float px,float py,float tx,float ty) {
+    int best=-1;
+    float gap=1e18f;
+    for(int i=0;i<2;i++){
+        const auto& xy=routes[i].xy;
+        const auto n=xy.size();
+        if(n<4 || (n&1))continue;
+        const float a=HypF(xy[0]-tx,xy[1]-ty),b=HypF(xy[n-2]-tx,xy[n-1]-ty);
+        const float end=std::min(a,b);
+        if(!(end<150.f) || !(end+4.f<gap))continue;
+        // A pin changed close to the player can match the start of the
+        // old trip. Its far endpoint must not become the new origin.
+        if (std::max(a,b)>150.f && (a<b ? HypF(xy[0]-px,xy[1]-py)
+                : HypF(xy[n-2]-px,xy[n-1]-py))<24.f)continue;
+        // In either ordering, reject a segment list left on another road.
+        bool close=false;
+        for(size_t k=2;k<n;k+=2){
+            float dx=xy[k]-xy[k-2],dy=xy[k+1]-xy[k-1];
+            float x=px-xy[k-2],y=py-xy[k-1];
+            float t=std::clamp((x*dx+y*dy)/std::max(.0001f,dx*dx+dy*dy),0.f,1.f);
+            x-=t*dx; y-=t*dy;
+            if(x*x+y*y<=45.f*45.f){close=true;break;}
+        }
+        if(close){gap=end;best=i;}
+    }
+    return best;
+}
 static GRoute g_groute[2]; static int g_grLogs = 0;
 static DWORD g_frameTick = 0;
 // The winter script runs even with the stock radar and HUD. Its clock also
@@ -2562,7 +2592,41 @@ static void RoundRect(Batch& b, float x0, float y0, float x1, float y1, float r,
 // (off the route), 1 left, 2 right, 3 keep left, 4 keep right, 5 U-turn, 6 the destination; dist = metres along the route
 static std::vector<float> g_turnRoute;
 static std::vector<Vec2> g_xrPts;      // (patch_g15c) the route ahead (world), every 5 m: detail buildings over it sink
-static void FindTurn(const std::vector<float>& xy, float px, float py, int& kind, float& dist, float heading)
+// Only an actual two-way road can justify reversing an instruction.
+// Never infer a legal turn from heading alone or a waypoint across a bridge.
+static bool TwoWayBack(float px,float py,float z,float dx,float dy,float facing,int* road=nullptr) {
+    const float len=HypF(dx,dy);
+    if(len<7.5f || facing>-.965f*len || LGRID.empty())return false;
+    RoadHit hit=SnapRoad(px,py,z,true,6.f);
+    int i=hit.link;
+    if(road)*road=i;
+    if(i<0 || !LKF[i] || !LKR[i] || !GpsNode(LKA[i]) || !GpsNode(LKB[i]) ||
+       fabsf(z-hit.z)>2.5f || NearJunction(px,py,11.f))return false;
+    float rx=NX[LKB[i]]-NX[LKA[i]],ry=NY[LKB[i]]-NY[LKA[i]];
+    return fabsf(rx*dx+ry*dy)>.96f*HypF(rx,ry)*len;
+}
+// A native route may still begin where it was first calculated. A car
+// moving away can pass the 6 m proximity test in under a second. Extend
+// only the start of that route, along connected two-way links.
+static bool BackToStart(float px,float py,float z,float ax,float ay,float dx,float dy,float facing) {
+    const float gap=HypF(ax-px,ay-py),len=HypF(dx,dy);
+    if(!(gap>=6.f && gap<=22.f && len>=7.5f))return false;
+    if((ax-px)*dx+(ay-py)*dy<.88f*gap*len ||
+       fabsf((ax-px)*dy-(ay-py)*dx)>4.f*len)return false;
+    const int steps=(int)ceilf(gap*.5f);
+    int prev=-1;
+    for(int j=0;j<=steps;++j) {
+        const float t=(float)j/steps,x=px+t*(ax-px),y=py+t*(ay-py);
+        int i=-1;
+        if(!TwoWayBack(x,y,z,dx,dy,facing,&i))return false;
+        if(prev>=0 && prev!=i &&
+           LKA[prev]!=LKA[i] && LKA[prev]!=LKB[i] &&
+           LKB[prev]!=LKA[i] && LKB[prev]!=LKB[i])return false;
+        prev=i;
+    }
+    return true;
+}
+static void FindTurn(const std::vector<float>& xy, float px, float py, int& kind, float& dist, float heading, bool allowBack=false, float z=0.f)
 {
     kind = 0; dist = -1; const size_t n = xy.size() / 2; if (n < 2) return;
     size_t bi = 0; float bt = 0, bd = 1e18f;
@@ -2595,7 +2659,15 @@ static void FindTurn(const std::vector<float>& xy, float px, float py, int& kind
         // by only a couple of metres even as the next segment recedes.
         // Only relax this at the beginning of a path, never mid-route.
         if (next < -4.f && ((bi == 0 && bt <= 0.001f && start < -1.5f) ||
-            (HypF(dx, dy) > 6.5f && dx * fx + dy * fy < -0.85f * HypF(dx, dy)))) return;
+            (HypF(dx, dy) > 6.5f && dx * fx + dy * fy < -0.85f * HypF(dx, dy)))) {
+            if (allowBack && total>=24.f &&
+                (bd<6.f*6.f ? TwoWayBack(px,py,z,dx,dy,dx*fx+dy*fy) :
+                 (bi==0 && bt<=.001f &&
+                  BackToStart(px,py,z,p[0].x,p[0].y,dx,dy,dx*fx+dy*fy)))) {
+                kind=5;dist=0.f;
+            }
+            return;
+        }
     }
     auto turnAt = [&](size_t j) {
         const float W = 14.f; const Vec2 a = at(s[j] - W), c = at(s[j] + W);
@@ -4198,7 +4270,10 @@ static void Render(IDirect3DDevice9* dev)
     std::vector<float> route;
     float remaining = -1;
     GRoute gr[2]; { std::lock_guard<std::mutex> l(g_m); gr[0] = g_groute[0]; gr[1] = g_groute[1]; }
-    int gi = RouteSlot(gr,f.targetKind,f.tx,f.ty);
+    const bool hasDestination=f.targetKind>0 && f.targetKind<5;
+    float turnX=hasDestination?f.tx:0.f,turnY=hasDestination?f.ty:0.f;
+    const bool userPin=f.targetKind==1 && !(f.flags&1024);
+    int gi = userPin ? PinRouteSlot(gr,f.x,f.y,f.tx,f.ty) : RouteSlot(gr,f.targetKind,f.tx,f.ty);
     RGB3 gameCore = { 0, 0, 0 }, gameRim = { 0, 0, 0 }; bool useGame = false;
     if (gi >= 0) {
         std::vector<float>& xy = gr[gi].xy; const size_t n = xy.size() / 2;
@@ -4215,7 +4290,10 @@ static void Render(IDirect3DDevice9* dev)
         if (!sameRoute) { stGi = gi; stN = n; stEnd[0] = xy[0]; stEnd[1] = xy[1]; stEnd[2] = xy[2 * n - 2]; stEnd[3] = xy[2 * n - 1]; }
         { const bool nearer = HypF(xy[2 * n - 2] - f.x, xy[2 * n - 1] - f.y) < HypF(xy[0] - f.x, xy[1] - f.y); static int kLog = 0;
           if (sameRoute && nearer != flip && kLog < 12) { kLog++; Log("route: kept its direction (player %.0f %.0f, past the middle of a %u-node route)", f.x, f.y, (unsigned)n); } }
-        if (f.tx != 0.f || f.ty != 0.f) {
+        // Keep the original road order independent of a pin override.
+        // Removing that pin must restore the same order past the midpoint.
+        stFlip = flip;
+        if (hasDestination && (f.tx != 0.f || f.ty != 0.f)) {
             const float t0 = HypF(xy[0] - f.tx, xy[1] - f.ty), tN = HypF(xy[2 * n - 2] - f.tx, xy[2 * n - 1] - f.ty);
             if (std::min(t0, tN) < 150.f && fabsf(t0 - tN) > 1.f) {
                 const bool byT = t0 < tN;      // the end at the target goes last
@@ -4223,10 +4301,13 @@ static void Render(IDirect3DDevice9* dev)
                 flip = byT;
             }
         }
-        stFlip = flip;
+
         if (flip) {
             std::vector<float> r2; for (size_t i = n; i-- > 0;) { r2.push_back(xy[2 * i]); r2.push_back(xy[2 * i + 1]); } xy.swap(r2);
         }
+        // A mission may only supply road nodes. Without a target the
+        // script frame can still contain the last deleted player pin.
+        if(!hasDestination){turnX=xy[2*n-2];turnY=xy[2*n-1];}
         route.assign(xy.begin(), xy.end());          // the game's nodes only: the start point is found per frame (a moving first point re-ran tidy() every frame)
         const DWORD c = gr[gi].colour; gameCore = { (float)((c >> 16) & 255), (float)((c >> 8) & 255), (float)(c & 255) };
         // The game's on-foot waypoint sometimes reports FFFFFFFF (Beachgate).
@@ -4694,10 +4775,12 @@ static void Render(IDirect3DDevice9* dev)
         const bool tkCan = cfg.turnCard && (f.flags & 2) && !(f.flags & 4) && g_turnRoute.size() >= 4;
         static float lastTx=0, lastTy=0;
         static bool hadRoute=false;
-        const bool newTarget=tkCan && (!hadRoute || fabsf(lastTx-f.tx)+fabsf(lastTy-f.ty)>4.f);
-        if(newTarget){lastTx=f.tx;lastTy=f.ty;tkOn=false;tkA=0.f;}
+        const bool newTarget=tkCan && (!hadRoute || fabsf(lastTx-turnX)+fabsf(lastTy-turnY)>4.f);
+        if(newTarget){lastTx=turnX;lastTy=turnY;tkOn=false;tkA=0.f;}
         hadRoute=tkCan;
-        if (!tkCan) {tkKind = 0;tkDist=-1.f;} else if (newTarget || now - tkAt >= 100) { tkAt = now; FindTurn(g_turnRoute, f.x, f.y, tkKind, tkDist, f.pedHeading); }
+        if (!tkCan) {tkKind = 0;tkDist=-1.f;} else if (newTarget || now - tkAt >= 100) { tkAt = now; FindTurn(g_turnRoute, f.x, f.y, tkKind, tkDist, f.pedHeading,
+            userPin && (f.speed>1.5f || (!newTarget && tkKind==5)) &&
+            HypF(f.tx-f.x,f.ty-f.y)>24.f, f.z-1.f); }
         bool nearT = false; if (tkKind > 0 && tkDist >= 0) nearT = tkOn ? (tkDist <= 260.f || now - tkOnAt < 2500) : tkDist <= 180.f;
         // Never hold the previous arrow after the route has changed.
         // The former zero-distance hold could display the opposite direction
@@ -4722,15 +4805,18 @@ static void Render(IDirect3DDevice9* dev)
             static const char* TXT[7] = { "", "Turn Left", "Turn Right", "Keep Left", "Keep Right", "Make a U-Turn", "Destination" };
             static const char* ARW[7] = { "", "turn_left", "turn_right", "turn_sleft", "turn_sright", "turn_uturn", "turn_flag" };
             const int k = std::max(1, std::min(6, tkShowKind)); const float d = std::max(0.f, tkShowDist); char dtx[32];
-            if (cfg.metric) { if (d < 1000.f) sprintf(dtx, "%d m", (int)(d / 10.f + 0.5f) * 10); else sprintf(dtx, "%.1f km", d / 1000.f); }
+            const bool immediateBack=k==5 && d<.5f;
+            if (immediateBack) strcpy_s(dtx,"When safe");
+            else if (cfg.metric) { if (d < 1000.f) sprintf(dtx, "%d m", (int)(d / 10.f + 0.5f) * 10); else sprintf(dtx, "%.1f km", d / 1000.f); }
             else { const float ft = d * 3.28084f; if (ft < 1000.f) sprintf(dtx, "%d ft", (int)(ft / 10.f + 0.5f) * 10); else sprintf(dtx, "%.1f mi", d / 1609.344f); }
             if (g6c) {      // spec 5: line 1 bold, cap 16 px at y+9; line 2 regular, digits 17 px at y+35; text at x+17
                 const float d6 = std::max(0.f, tkShowDist), ft6 = d6 * 3.28084f;
-                if (cfg.metric) { if (d6 < 1000.f) sprintf(dtx, "%d m", (int)d6); else sprintf(dtx, "%.1f km", d6 / 1000.f); }
+                if (immediateBack) strcpy_s(dtx,"When safe");
+                else if (cfg.metric) { if (d6 < 1000.f) sprintf(dtx, "%d m", (int)d6); else sprintf(dtx, "%.1f km", d6 / 1000.f); }
                 else if (ft6 < 1000.f) sprintf(dtx, "%d ft", (int)ft6); else sprintf(dtx, "%.1f mi", d6 / 1609.344f);
                 const float sc1 = 16.f * S / 29.1f, sc2 = 17.f * S / 29.1f, tx = x0 + 17.f * S;
                 Text(B, TXT[k], tx + 0.5f * S, y0 + 9.f * S - 13.7f * sc1, sc1, RGBA(255, 255, 255, 0.7f * tkA), false); Text(B, TXT[k], tx, y0 + 9.f * S - 13.7f * sc1, sc1, RGBA(255, 255, 255, tkA), false);      /* (g13a) measured: GTA 6 title a weight heavier */
-                if (f2) TextG(F2b, GLY3, dtx, tx, y0 + 35.f * S - 13.7f * sc2, sc2, RGBA(246, 247, 254, tkA)); else Text(B, dtx, tx, y0 + 35.f * S - 13.7f * sc2, sc2, RGBA(246, 247, 254, tkA), false);
+                if (f2 && !immediateBack) TextG(F2b, GLY3, dtx, tx, y0 + 35.f * S - 13.7f * sc2, sc2, RGBA(246, 247, 254, tkA)); else Text(B, dtx, tx, y0 + 35.f * S - 13.7f * sc2, sc2, RGBA(246, 247, 254, tkA), false);
             }
             else {
             const float sc1 = 15.f * S / 29.1f, sc2 = 13.f * S / 29.1f, tx = x0 + 16.f * S;
@@ -8416,7 +8502,7 @@ static void PhdArm(IDirect3DDevice9* dev);
 static bool PhdSize(UINT w, UINT h) { return (w == 512 && h == 512) || (w == BIGW && h == BIGH) || (w == g_phW && h == g_phH); }
 static void WinterFocusDraw(IDirect3DDevice9*);
 static void WinterScene(IDirect3DDevice9*);
-static void WinterProbe(IDirect3DDevice9*);
+static void WinterProbe(IDirect3DDevice9*);static void NitroSee(IDirect3DDevice9*);static void NitroDraw(IDirect3DDevice9*);static bool NitroOn();static void NitroLose();      // Nitro.h
 static bool g_sunWant=false,g_wallWant=false,g_litWant=false;static void WinterSun(IDirect3DDevice9*);static bool WinterSunBack(IDirect3DDevice9*);static void WinterSkin(IDirect3DDevice9*,bool);static bool WinterWall(IDirect3DDevice9*);static void WinterWallDone(IDirect3DDevice9*);      // winter/Sun.h: the draw that lights the world with the sun is still to come in this frame
 static void WinterReset();
 static void WinterEarly(IDirect3DDevice9*);static void WinterGameThread();
@@ -9240,7 +9326,7 @@ static HRESULT STDMETHODCALLTYPE DIP_hk(IDirect3DDevice9* d, D3DPRIMITIVETYPE t,
     HRESULT hr;
     if(g_treeTest && t==D3DPT_TRIANGLELIST && TreeTest(d,b,mi,nv,si,pc,hr))return hr;
     if(g_treeCount && t==D3DPT_TRIANGLELIST)TreeSeen(d,nv,pc);
-    WinterProbe(d);if(g_sunWant&&pc<=2)WinterSun(d);
+    WinterProbe(d);if(g_sunWant&&pc<=2)WinterSun(d);if(NitroOn())NitroSee(d);
     if(HotTrack::count)HotTrack::resolve(d);
     const bool knees=(g_pedDraw||g_looseHair) && t==D3DPT_TRIANGLELIST && WinterKnees(d,b,mi,nv,si,pc);      // deep snow: the swinging leg is lifted higher
     if(WinterMute())return D3D_OK;      // Remix draws our hair in place of this piece (NpcRx.h)
@@ -11777,7 +11863,7 @@ static void NeonHook(IDirect3DDevice9* dev)
 // and the camera in car space. Without Remix (or its API, or if a create fails) MM_Flame answers 0 and VIDrive keeps its drawn jets.
 static std::mutex g_flM; static float g_flS[4 * 6]; static int g_flN = 0; static float g_flPow = 0.f, g_flLen = 1.f, g_flGlow = 3.5f, g_flCam[3] = { 0.f, -6.f, 1.5f };
 static volatile DWORD g_flAsk = 0, g_flSeen = 0; static bool g_flSaid = false;      // (g_flHooked, g_flBad: above BeginScene_hk)
-static const int FL_JF = 8, FL_JW = 64, FL_JH = 256, FL_DF = 4, FL_DW = 128;      // flame frames 64 x 256 (across x along), mouth frames 128 x 128
+static const int FL_JF = 8, FL_JW = 96, FL_JH = 256, FL_DF = 4, FL_DW = 128;      // flame frames 64 x 256 (across x along), mouth frames 128 x 128
 static remixapi_MaterialHandle g_flMatJ = nullptr, g_flMatD = nullptr; static remixapi_MeshHandle g_flJet[FL_JF] = {}, g_flDisc[FL_DF] = {};
 static IDirect3DTexture9* g_flTexJ = nullptr; static IDirect3DTexture9* g_flTexD = nullptr; static bool g_flMade = false;
 static int g_flMiss = 0; static unsigned g_flRnd = 12345u; static int g_flLast[4] = { -1, -1, -1, -1 };
@@ -11797,26 +11883,22 @@ static float FlNoise(float x, float y, int s)
 }
 // flame frame f at x (-1..1 of the sprite's half-width) and v (0 = the pipe, 1 = the tip)
 static void FlJetPix(int f, float x, float v, float* rgb)
-{
-    const float ph1 = FlHash(f, 1, 77) * 6.2832f, ph2 = FlHash(f, 2, 77) * 6.2832f;
-    // (g2) FT2 in game: Remix reads this picture as sRGB, so the soft blue body (0.3 - 0.6) went dark in linear light while the white
-    // core stayed 1.0 - at glow 6 a 20 cm white bar with a faint haze. Now the body is full-strength blue with red and green kept low
-    // (it stays BLUE when the glow pushes it past white), long streaks along the jet, ragged tongues to the tip, a short cyan core.
-    // Tuned offline over FT2's own frames (the emulation reproduced FT2's white bar first).
-    const float cx = v * v * (0.16f * sinf(v * 5.5f + ph1) + 0.07f * sinf(v * 13.f + ph2));      // straight out of the pipe, wandering further out
-    const float n1 = FlNoise((x - cx) * 5.5f + f * 11.3f, v * 1.6f + f * 3.1f, 101 + f);      // long streaks along the jet
-    const float n2 = FlNoise((x - cx) * 4.0f + f * 5.7f, v * 5.0f + f * 1.7f, 211 + f);       // the tongues
-    const float n3 = FlNoise((x - cx) * 11.0f + f * 2.3f, v * 9.0f + f * 4.9f, 307 + f);      // fine flicker
-    const float om = std::max(0.f, 1.f - v);
-    const float w = (0.32f + 0.55f * FlSS(0.f, 0.40f, v)) * powf(om, 0.40f) * (0.78f + 0.44f * n2);
-    const float d = fabsf(x - cx) / std::max(0.03f, w);
-    const float edge = expf(-d * d * 2.2f);
-    const float tongue = FlSS(0.f, 0.30f, n2 * 0.9f + n3 * 0.25f - 1.25f * (v - 0.42f));      // whole near the pipe, ragged tongues out to the tip
-    const float body = edge * FlSS(0.f, 0.03f, v) * tongue * (0.40f + 0.85f * powf(n1, 1.4f)) * (1.f - 0.30f * v);
-    const float cw = 0.30f * (1.f - FlSS(0.f, 0.24f, v)) + 0.05f, dc = fabsf(x - cx * 0.5f) / cw;
-    const float core = expf(-dc * dc * 3.0f) * FlSS(0.f, 0.02f, v) * (1.f - FlSS(0.10f, 0.26f, v * (0.9f + 0.2f * n2)));      // a short hot cone at the pipe
-    const float br = 0.10f + 0.16f * FlSS(0.55f, 1.f, v), bg = 0.56f - 0.26f * v, bb = 1.0f;      // azure at the pipe, a touch of violet at the tips
-    rgb[0] = body * br + core * 0.50f; rgb[1] = body * bg + core * 0.82f; rgb[2] = body * bb + core * 0.40f;
+{   // (2027-01-01) the same flame as Nitro.h, seen from the side: twelve places deep, added up
+    float sum[3] = {}; const float T = f * 0.37f, X = x * 2.6f;      // X in radii of the pipe
+    for (int i = 0; i < 12; i++)
+    {
+        const float Y = ((i + 0.5f) / 12.f * 2.f - 1.f) * 2.4f;
+        const float na = FlNoise(X * 1.1f + v * 2.f + f * 9.1f, v * 7.0f - T * 9.f, 101 + f), nb = FlNoise(Y * 1.1f - v * 1.7f + f * 5.3f, v * 8.0f - T * 11.f, 211 + f), nc = FlNoise(X * 2.7f + Y * 1.9f + f, v * 19.f, 307 + f);
+        const float turb = (na + nb) * 0.8f + nc * 0.4f - 1.f, sx = X - (na - 0.5f) * 1.6f * v * v, sy = Y - (nb - 0.5f) * 1.6f * v * v, r = sqrtf(sx * sx + sy * sy);
+        const float wide = (0.80f + 1.55f * FlSS(0.f, 0.40f, v)) * powf(std::max(0.f, 1.f - v), 0.55f) * (1.f + turb * (0.20f + 1.1f * v)), q = r / std::max(wide, 0.03f);
+        const float body = expf(-q * q * 1.5f), g = (q - 0.80f) / 0.34f, shell = expf(-g * g), torn = FlSS(0.f, 0.40f, 1.12f - 1.22f * v + turb * 0.75f);
+        const float c = r / (0.62f * std::max(0.f, 1.f - 1.5f * v) + 0.03f), ring = 0.30f + 0.70f * powf(0.5f + 0.5f * cosf(v * 6.2832f * 6.f), 3.f), core = expf(-c * c) * (1.f - FlSS(0.03f, 0.64f, v)) * ring * 2.2f;
+        const float warm = body * torn * FlSS(0.50f, 0.95f, v) * std::min(1.f, std::max(0.f, turb * 1.6f + 0.05f));
+        const float a = body * 0.55f * torn * (1.f - 0.55f * v), b = shell * 0.75f * torn * (1.f - 0.55f * v);
+        sum[0] += a * 0.05f + b * 0.10f + core * 0.70f + warm; sum[1] += a * 0.30f + b * 0.50f + core * 0.88f + warm * 0.36f; sum[2] += a + b + core + warm * 0.08f;
+    }
+    const float soft = FlSS(1.f, 0.86f, fabsf(x)) * FlSS(0.f, 0.02f, v) * (1.f - FlSS(0.96f, 1.f, v));
+    for (int k = 0; k < 3; k++) rgb[k] = powf(1.f - expf(-sum[k] * 0.42f), 0.75f) * soft;      // Remix reads the picture as sRGB
 }
 // the pipe's mouth, frame g at x, y (-1..1): a white-hot centre in an uneven blue ring of flame
 static void FlDiscPix(int g, float x, float y, float* rgb)
@@ -11982,26 +12064,10 @@ static void TreeSeen(IDirect3DDevice9* d,UINT nv,UINT pc){Frost::TreeCount::note
 static bool TreeTurn(IDirect3DDevice9* d,UINT nv,UINT& si,UINT& pc){return Frost::Turn::cut(d,nv,si,pc);}
 static bool ShedDraw(IDirect3DDevice9* d,INT b,UINT mi,UINT nv,UINT si,UINT pc,HRESULT& hr){return Frost::Shed::draw(d,b,mi,nv,si,pc,hr);}
 static bool WiperDraw(IDirect3DDevice9* d, INT base, UINT mi, UINT nv, UINT si, UINT pc, HRESULT& hr) { return Frost::WiperHere(d, base, mi, nv, si, pc, hr); }
-static void FlameFrame(IDirect3DDevice9* dev)
+#include "Nitro.h"
+static void FlamePut(int n, const float* S, float pw, float ln, float glow, const float* O, const float* fw, const float* rt, const float* up, const float* C)
 {
-    static LONG last = -1;      // once a frame (BeginScene can come more than once)
-    if (ScPresent_og) { const LONG p = g_presents; if (p == last) return; last = p; }
-    int n; float S[4 * 6], pw, ln, glow, cam[3];
-    {
-        std::lock_guard<std::mutex> lk(g_flM);
-        n = (GetTickCount() - g_flAsk < 300) ? g_flN : 0; memcpy(S, g_flS, sizeof(S)); pw = g_flPow; ln = g_flLen; glow = g_flGlow; memcpy(cam, g_flCam, sizeof(cam));
-    }
-    if (n <= 0 || pw <= 0.01f) return;
-    if (!RxInit() || !FlMake(dev)) return;
-    float O[3], F[3], U[3];
-    if (!NeonMarkers(O, F, U, false)) { if (++g_flMiss == 120) Log("nitro flames: no markers in 120 frames"); return; }
-    g_flMiss = 0; g_flSeen = GetTickCount();
-    float fw[3], up[3], rt[3], C[3];
-    for (int q = 0; q < 3; q++) { fw[q] = F[q] - O[q]; rt[q] = U[q] - O[q]; }
-    FlNorm(fw); FlNorm(rt); FlCross(rt, fw, up);
-    for (int q = 0; q < 3; q++) C[q] = O[q] + rt[q] * cam[0] + fw[q] * cam[1] + up[q] * cam[2];      // the camera, carried with the car
-    if (!g_flSaid) { g_flSaid = true; Log("nitro flames: markers found - %d pipe(s), the car at %.2f %.2f %.2f, the camera at %.1f %.1f %.1f in car space", n, O[0], O[1], O[2], cam[0], cam[1], cam[2]); }
-    const float flick = 0.85f + 0.30f * FlRand();      // one breath for the frame: the pipes burn together
+    const float flick = 0.93f + 0.14f * FlRand();      // one breath for the frame: the pipes burn together
     for (int k = 0; k < n && k < 4; k++)
     {
         const float* s = S + k * 6; float P[3], D[3];
@@ -12010,8 +12076,8 @@ static void FlameFrame(IDirect3DDevice9* dev)
         // the game's exhaust bones sit at the tail pipe's end or just past it (FT: the flame floated 12 cm off the Comet's bumper): the
         // sprite starts 12 cm up the pipe, inside the body, which hides that part
         float P0[3]; for (int q = 0; q < 3; q++) P0[q] = P[q] - D[q] * 0.12f;
-        const float L = 0.12f + 0.56f * ln * (0.5f + 0.5f * pw) * (0.78f + 0.44f * FlRand()) * flick;      // (1210 h) 0.68: long thin "laser" streaks in NF
-        const float W = 0.12f * (0.85f + 0.15f * pw) * (0.88f + 0.24f * FlRand());      // (1210 h) 0.10: too thin beside the pipe
+        const float L = 0.14f + 0.62f * ln * (0.35f + 0.65f * pw) * (0.92f + 0.16f * FlRand()) * flick;      // (1210 h) 0.68: long thin "laser" streaks in NF
+        const float W = 0.107f * (0.85f + 0.15f * pw) * (0.94f + 0.12f * FlRand());      // 2.6 radii of a pipe of 4 cm, as it is painted      // (1210 h) 0.10: too thin beside the pipe
         // the jet's sprite turns round the jet to face the camera
         float M[3], V[3], Sd[3], Nn[3];
         for (int q = 0; q < 3; q++) { M[q] = P0[q] + D[q] * L * 0.4f; V[q] = M[q] - C[q]; }
@@ -12035,8 +12101,56 @@ static void FlameFrame(IDirect3DDevice9* dev)
         float Pd[3], DX[3], DY[3], DZ[3];
         for (int q = 0; q < 3; q++) { Pd[q] = P[q] + D[q] * 0.03f - Vd[q] * 0.04f; DX[q] = (Rc[q] * ca + Uc[q] * sa) * sz; DY[q] = (Uc[q] * ca - Rc[q] * sa) * sz; DZ[q] = -Vd[q] * sz; }
         FlDraw(g_flDisc[(int)(FlRand() * FL_DF) % FL_DF], DX, DY, DZ, Pd, glow * pw * flick * 0.45f * (0.30f + 0.70f * along));
+        // from behind the long sprite stands on edge: slices of the flame along the jet give it its body
+        if (along > 0.35f) for (int i = 1; i < 5; i++)
+        {
+            const float v = i * 0.16f, r = 0.046f * (0.9f + 1.2f * FlSS(0.f, 0.4f, v)) * powf(1.f - v, 0.55f) * (0.9f + 0.2f * FlRand());
+            for (int q = 0; q < 3; q++) { Pd[q] = P[q] + D[q] * L * v; DX[q] = (Rc[q] * ca + Uc[q] * sa) * r; DY[q] = (Uc[q] * ca - Rc[q] * sa) * r; }
+            FlDraw(g_flDisc[(i + (int)(FlRand() * 4)) % FL_DF], DX, DY, DZ, Pd, glow * pw * flick * 0.30f * (along - 0.35f) / 0.65f * (1.f - v));
+        }
     }
 }
+
+static LONG g_flPosed = -1000;      // the last picture in which the game's own draw said where the car is
+static void FlameFrame(IDirect3DDevice9* dev)
+{
+    static LONG last = -1;      // once a frame (BeginScene can come more than once)
+    if (ScPresent_og) { const LONG p = g_presents; if (p == last) return; last = p; }
+    if (g_presents - g_flPosed < 4) return;      // NitroSee puts them down with the car itself, exactly where it is drawn
+    int n; float S[4 * 6], pw, ln, glow, cam[3];
+    {
+        std::lock_guard<std::mutex> lk(g_flM);
+        n = (GetTickCount() - g_flAsk < 300) ? g_flN : 0; memcpy(S, g_flS, sizeof(S)); pw = g_flPow; ln = g_flLen; glow = g_flGlow; memcpy(cam, g_flCam, sizeof(cam));
+    }
+    if (n <= 0 || pw <= 0.01f) return;
+    if (!RxInit() || !FlMake(dev)) return;
+    float O[3], F[3], U[3];
+    if (!NeonMarkers(O, F, U, false)) { if (++g_flMiss == 120) Log("nitro flames: no markers in 120 frames"); return; }
+    g_flMiss = 0; g_flSeen = GetTickCount();
+    float fw[3], up[3], rt[3], C[3];
+    for (int q = 0; q < 3; q++) { fw[q] = F[q] - O[q]; rt[q] = U[q] - O[q]; }
+    FlNorm(fw); FlNorm(rt); FlCross(rt, fw, up);
+    for (int q = 0; q < 3; q++) C[q] = O[q] + rt[q] * cam[0] + fw[q] * cam[1] + up[q] * cam[2];      // the camera, carried with the car
+    if (!g_flSaid) { g_flSaid = true; Log("nitro flames: markers found - %d pipe(s), the car at %.2f %.2f %.2f, the camera at %.1f %.1f %.1f in car space", n, O[0], O[1], O[2], cam[0], cam[1], cam[2]); }
+    FlamePut(n, S, pw, ln, glow, O, fw, rt, up, C);
+}
+// At a draw of the game while the nitrous burns (DIP_hk): the car itself tells its place. Under Remix the flames go down right here; else Nitro::draw has them before the HUD.
+static void NitroSee(IDirect3DDevice9* dev)
+{
+    __try
+    {
+        if (!Nitro::see(dev) || !IsRemix() || !g_flHooked || g_flBad) return;
+        int n; float S[4 * 6], pw, ln, glow; { g_flM.lock(); n = (GetTickCount() - g_flAsk < 300) ? g_flN : 0; memcpy(S, g_flS, sizeof(S)); pw = g_flPow; ln = g_flLen; glow = g_flGlow; g_flM.unlock(); }
+        if (n <= 0 || pw <= 0.01f || !RxInit() || !FlMake(dev)) return;
+        using namespace Nitro; const Frost::P c = o + x * eye.x + y * eye.y + z * eye.z;
+        const float O[3] = { o.x, o.y, o.z }, F[3] = { y.x, y.y, y.z }, R[3] = { x.x, x.y, x.z }, U[3] = { z.x, z.y, z.z }, C[3] = { c.x, c.y, c.z };
+        g_flPosed = g_presents; g_flSeen = GetTickCount(); FlamePut(n, S, pw, ln, glow, O, F, R, U, C);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { Nitro::bad = true; Nitro::asked = 0; Log("nitro flame: fault while looking for the car, off"); }
+}
+static void NitroDraw(IDirect3DDevice9* dev) { __try { Nitro::draw(dev); } __except (EXCEPTION_EXECUTE_HANDLER) { Nitro::bad = true; Log("nitro flame: fault, off"); } }
+static void NitroLose() { Nitro::lose(); }
+static bool NitroOn() { return Nitro::asked && Nitro::on(); }
 // VIDrive, every frame its nitrous burns: n pipes (x y z, then the jet's direction x y z, in car space: x right, y forward, z up), the
 // burn 0..1, a length factor, the glow (Remix emissive scale) and the camera in car space (the sprites face it). n = 0: off. Returns
 // 0 = not here (no Remix / no API / a create failed: draw your jets), 1 = ready but no markers seen yet, 2 = drawing the flames.
@@ -12050,7 +12164,8 @@ extern "C" __declspec(dllexport) int __cdecl MM_Flame(const float* s, int n, flo
         if (camx == camx && camy == camy && camz == camz && fabsf(camx) + fabsf(camy) + fabsf(camz) < 5000.f) { g_flCam[0] = camx; g_flCam[1] = camy; g_flCam[2] = camz; }
         g_flAsk = GetTickCount();
     }
-    if (!IsRemix() || !g_flHooked || g_rxState < 0 || g_flBad) return 0;
+    if (!IsRemix()) return Nitro::answer();
+    if (!g_flHooked || g_rxState < 0 || g_flBad) return 0;
     return GetTickCount() - g_flSeen < 1000 ? 2 : 1;
 }
 static void FlameHook(IDirect3DDevice9* dev)
@@ -12239,6 +12354,7 @@ static void RenderHud(IDirect3DDevice9* dev)
     GlowHook(dev);      // (patch_glow)
     }
     else if (WinterEverywhere()) WinterHooks(dev);
+    NitroDraw(dev);
     if (!g_winterUnder && (!wo || (WinterEverywhere() && WinterFed()))) WinterHud(dev);      // (1.5) also in the world-only pass: it is snow, not HUD
     if (!wo) CarGlowOverlaySafe(dev);      // (patch_glow6)
     double m[6]; DWORD mt; { std::lock_guard<std::mutex> l(g_m); memcpy(m, g_money, sizeof m); mt = g_moneyTick; }

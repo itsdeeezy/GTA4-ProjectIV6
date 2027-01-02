@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 #include "FsrOrigin.h"
 #include <windows.h>
+#include <d3d9.h>
 #include <atomic>
 #include <cstring>
 namespace IV6Amd {
@@ -24,6 +25,19 @@ struct Subpixel {
  }
  // k = 1, 2, 3 ... Right and down, in pixels of the scene.
  static void offset(unsigned k,float& x,float& y){x=halton(k,2)-.5f;y=halton(k,3)-.5f;}
+ // Where the corner of the scene's picture really lies, in its pixels: Direct3D 9's half pixel (when it was not taken out) and the
+ // offset of this picture. Whoever turns a pixel into a place in the world has to know it: at a flat angle half a pixel is a metre.
+ static inline float corner[2]{.5f,.5f};
+ static void place(unsigned k,bool centred){float x=0,y=0;if(k)offset(k,x,y);corner[0]=x+(centred?0.f:.5f);corner[1]=y+(centred?0.f:.5f);}
+ // A corner further in than half a pixel leaves the first column or row without a picture: what was cleared there flashes up, every
+ // other picture, along the edge of the screen. The neighbours fill it in the copy everybody works on.
+ static void fill(IDirect3DDevice9* d,IDirect3DSurface9* from,IDirect3DSurface9* to){
+  D3DSURFACE_DESC a{};if(!from||!to||FAILED(to->GetDesc(&a))||a.Width<4||a.Height<4)return;
+  const LONG X=corner[0]>.5001f,Yy=corner[1]>.5001f,w=(LONG)a.Width,h=(LONG)a.Height;auto put=[&](RECT r,RECT q){d->StretchRect(from,&r,to,&q,D3DTEXF_NONE);};
+  if(X)put({1,Yy,2,h},{0,Yy,1,h});
+  if(Yy)put({X,1,w,2},{X,0,w,1});
+  if(X&&Yy)put({1,1,2,2},{0,0,1,1});
+ }
  static float mark(unsigned k){return 1.f-float(k)/16777216.f;}
  static unsigned marked(const VkViewport& v){
   if(v.minDepth!=0||v.maxDepth>=1.f||v.maxDepth<1.f-float(kGrid)/16777216.f)return 0;

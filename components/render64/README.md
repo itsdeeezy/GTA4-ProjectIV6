@@ -67,7 +67,7 @@ b70249407f2e49ccf033bf611775e65fb9243007640be18ee84e7060ee74f192  IV6Render64/IV
 
 The winter plug-in sends the finished scene, its distance buffer and the camera before the HUD is drawn ([AmdScene.h](../../native/VIMinimap/winter/AmdScene.h)). The server hands them to AMD's Vulkan libraries through DXVK's interop interface. Pixels the game paints afterwards, such as the HUD, are copied onto the generated frame. Without V-Sync the server holds the real frame back for up to half a frame so the generated one is visible.
 
-`FSRMode` in `VIWinter\VIWinter.ini` picks the preset: 0 off, 1 native AA, 2 quality (1.5x), 3 balanced (1.7x), 4 performance (2x). `FSRFrameGeneration` is the number of generated frames, 0 to 3. More than one needs DLSS on a GeForce RTX 50 card. The server looks at the file twice a second and changes over while the game runs. The launcher, the game's Graphics page ([fsr.h](../iv6fix/source/iv6/fsr.h)) and the IV6 options all write these two keys.
+`FSRMode` in `VIWinter\VIWinter.ini` picks the preset: 0 off (with ray tracing: native AA), 1 native AA, 2 quality (1.5x), 3 balanced (1.7x), 4 performance (2x). `FSRFrameGeneration` is the number of generated frames, 0 to 3. More than one needs DLSS on a GeForce RTX 50 card. The server looks at the file twice a second and changes over while the game runs. The launcher, the game's Graphics page ([fsr.h](../iv6fix/source/iv6/fsr.h)) and the IV6 options all write these two keys.
 
 With the smaller presets the game still believes it draws at full size. [FsrScale.h](src/server/fsr/FsrScale.h) gives every screen-sized target a smaller twin until the scene is finished, and scales viewports, clears, copies and the screen-size shader constants to match. FSR then fills the real target, so the HUD and menus are drawn at full resolution. [FsrSubpixel.h](src/server/fsr/FsrSubpixel.h) shifts the picture by less than a pixel per frame, which FSR needs to rebuild detail.
 
@@ -91,5 +91,5 @@ With the smaller presets the game still believes it draws at full size. [FsrScal
 To build the server, add these include folders: `Kits/FidelityFX` from [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0), the Vulkan headers and `include` from [NVIDIA DLSS 310.9](https://github.com/NVIDIA/DLSS). Link `nvsdk_ngx_s.lib` from the same download. NVIDIA's files are not in this repository. `FsrProbe.cpp` is a standalone test. It draws test scenes with every preset in a small hidden window and needs the path of a DXVK `d3d9.dll` and of the folder with the three `amd_fidelityfx_*_vk.dll` files.
 
 ```text
-fee2e937e0716f3ee545470796f0ca7d2db6957eb455d9a7a2466314d36fd0fd  IV6Render64/IV6Render64.exe (1.6)
+a06a41b888e1e1e49f8e7e70110fb3957a29b7f65fb1cfe69f5e9de01f9300ad  IV6Render64/IV6Render64.exe (1.6)
 ```

@@ -1,6 +1,10 @@
 1.6
 Everything here is for Standard graphics unless it says otherwise. Each part has its own switch: hold V or Back > OPTIONS > Winter and Christmas, or Mod settings in the launcher.
 
+TWO VERSIONS, ONE RENDERER EACH
+- Standard runs on our own renderer with FusionFix built in. Vulkan draws the city, DirectX 12 does the sky, ray tracing and DLSS. There is no separate DirectX 9 mode any more.
+- RTX Remix stays the other choice.
+
 RAY TRACING AND PATH TRACING (needs a graphics card with ray tracing, off at first)
 - Street lamps, neon signs, headlights and tail lights light up what is around them and throw real shadows.
 - Light bounces off walls and streets. Wet roads, puddles, cars and glass mirror the city.
@@ -13,18 +17,33 @@ SKY AND WEATHER
 - New York weather: storm cells that pass over parts of the city, fog from the harbor, sea breeze, the warmer city. Streets stay wet after the rain and dry slowly.
 
 THE SEA
-- Living Water: waves follow the wind, boats leave a wake and everything that falls in makes rings. With ray tracing the water mirrors the skyline.
+- Water: GTA IV's own water, and with ray tracing it mirrors the real skyline, sky and lamps. Living Water is an extra option that starts off: waves follow the wind
+  and boats leave a wake.
 
 SEASONS
 - The city has a year now: a long winter in which the snow keeps growing, blossoms in spring, green summers and colorful trees in autumn with falling leaves. Or pick one season and keep it.
-- Trees and streets of a new season are complete after the next start of the game.
+- The living year begins with winter on your first day. A new season arrives with the next start of the game, so trees, streets and snow always match.
+
+GRAPHICS PRESETS
+- Performance, Balanced, High, Ultra and Path tracing, in the launcher and on the game's own Graphics page. The launcher marks the one for your graphics card. RTX Remix has four presets in the launcher.
+- Texture filtering up to 16x keeps streets and walls sharp at a flat angle.
+- Distant buildings keep their real colors. GTA IV used to cover them with flat white and blue haze.
+- DLSS sharpness from Off to Maximum, in the launcher and the options screen.
 
 NVIDIA DLSS, AMD FSR AND FRAME GENERATION
-- On the game's own Graphics page: Native AA, Quality, Balanced and Performance, made by DLSS (GeForce RTX) or FSR (any card). Frame generation has its own switch. Everything starts off.
+- On the game's own Graphics page: Native AA, Quality, Balanced and Performance, made by DLSS (GeForce RTX) or FSR (any card). Frame generation has its own switch and starts off. Native AA is on from the start.
 
 THE WINDOWS LAUNCHER
 - Installs, updates, backs up and removes Project IV6 in a few clicks, and can set up gta4-rtx from its official page. Get it on GitHub: https://github.com/itsdeeezy/GTA4-ProjectIV6
 - No Snow keeps everything except the snow. Snow Only keeps GTA IV's own interface and phone.
+
+NITROUS (every version)
+- The boost has a real flame now: it comes straight out of each exhaust pipe, stays there from every camera angle and is hidden by whatever stands in front of it.
+
+CLEANER PICTURE (Standard)
+- Windows, shop fronts, signs and roof edges hold still when the camera moves.
+- Trees and fences are smoother.
+- Dry streets and pavements are matte. They only shine after rain.
 
 FIXED FROM YOUR REPORTS
 - The game closing after about 18 seconds with error 0xE0434352: Windows marks files you unpack from a download and .NET then refuses our scripts. IV6 now removes that mark from its own files when the game starts.

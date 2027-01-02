@@ -178,18 +178,18 @@ float4 cloudMarch(uint2 pixel,float3 dir,out float range) {
 [numthreads(8,8,1)]
 void Clouds(uint3 threadID:SV_DispatchThreadID) {
     // All lanes participate in the local bounds, even on a partial edge tile.
-    uint2 pixel=min(threadID.xy,lowSize-1);
-    float2 uv=(float2(pixel)+.5)/float2(lowSize);
+    uint2 pixel=min(threadID.xy,(lowSize*2)-1);
+    float2 uv=(float2(pixel)+.5)/float2((lowSize*2));
     float3 dir=normalize(viewRay(uv));
     float range;
     float4 cur=cloudMarch(pixel,dir,range);
     float4 nx=QuadReadAcrossX(cur),ny=QuadReadAcrossY(cur),nd=QuadReadAcrossDiagonal(cur);
-    if(any(threadID.xy>=lowSize))return;
+    if(any(threadID.xy>=(lowSize*2)))return;
     if(reuse!=0&&dtSec>0&&dtSec<.12&&lightning<.015&&cloudCover()>.002){
         float3 anchor=eye+dir*range-float3(wind*dtSec,0);
         float4 clip=mul(float4(anchor,1),prevVP);
         float2 oldUV=clip.xy*float2(.5,-.5)/max(clip.w,.001)+.5;
-        float2 margin=.5/float2(lowSize);
+        float2 margin=.5/float2((lowSize*2));
         if(clip.w>0&&all(oldUV>margin)&&all(oldUV<1-margin)){
             float4 history=oldCloud.SampleLevel(linearClamp,oldUV,0);
             float4 lo=min(min(cur,nx),min(ny,nd)),hi=max(max(cur,nx),max(ny,nd));

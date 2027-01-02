@@ -132,6 +132,8 @@ small, .hint { font-size: 13px; color: var(--muted); font-weight: 400; }
 .option b { font-size: 15px; }
 .option small { display: block; margin-top: 3px; line-height: 1.4; }
 .presets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); }
+.graphics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); margin-bottom: 18px; }
+.graphics .option { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
 .pic { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; height: 100%; padding: 0; overflow: hidden; }
 .copy { display: block; padding: 12px 14px 13px; }
 .copy .between { gap: 6px; }

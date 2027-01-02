@@ -4,6 +4,7 @@
 // scene is finished all drawing and reading goes to the twins. FSR then fills the real
 // one, and the HUD, the map and the menus are drawn on it at full sharpness.
 #include "FsrSubpixel.h"
+#include "FsrFade.h"
 #include <d3d9.h>
 #include <array>
 #include <cstdio>
@@ -183,14 +184,32 @@ struct Scale {
   t.cut=*r;RECT q=scaled0?less(*r):*r;return d->SetScissorRect(&q);
  }
  void state(D3DRENDERSTATETYPE s,DWORD v){if(s==D3DRS_ZENABLE&&!recording)t.z=v!=0;}
+ // Streets and walls seen at a flat angle: every texture with smaller versions of itself is read along the slope, as finely as the player asked for.
+ // Nothing is taken from what the game asks for itself. Pictures without smaller versions (shadow maps, the passes at the end) stay as they are.
+ struct Look{DWORD min=D3DTEXF_POINT,mip=D3DTEXF_NONE,most=1;} looks[16];int fine=0;
+ HRESULT look(IDirect3DDevice9* d,DWORD s){
+  const Look& l=looks[s];const bool more=fine>0&&l.mip!=D3DTEXF_NONE&&(l.min==D3DTEXF_LINEAR||l.min==D3DTEXF_ANISOTROPIC);
+  d->SetSamplerState(s,D3DSAMP_MAXANISOTROPY,more?std::max<DWORD>(l.most,1u<<fine):l.most);return d->SetSamplerState(s,D3DSAMP_MINFILTER,more?DWORD(D3DTEXF_ANISOTROPIC):l.min);}
+ // A saved set of states was put back behind our back: what it says counts, read through our own addition.
+ void reread(IDirect3DDevice9* d){
+  for(DWORD s=0;s<16;s++){DWORD a=0,m=0,n=1;d->GetSamplerState(s,D3DSAMP_MINFILTER,&a);d->GetSamplerState(s,D3DSAMP_MIPFILTER,&m);d->GetSamplerState(s,D3DSAMP_MAXANISOTROPY,&n);
+   Look& l=looks[s];const bool ours=fine>0&&a==D3DTEXF_ANISOTROPIC&&n==std::max<DWORD>(l.most,1u<<fine);l.mip=m;
+   if(!ours){l.min=a;l.most=n;}else if(l.min!=D3DTEXF_LINEAR&&l.min!=D3DTEXF_ANISOTROPIC){l.min=D3DTEXF_LINEAR;l.most=1;}
+   if(ours?m==D3DTEXF_NONE:fine>0)look(d,s);}}
+ void unfiltered(){for(Look& l:looks)l={};fine=0;}      // a new device, or one that was reset
+ void filtering(IDirect3DDevice9* d,int level){if(level==fine)return;fine=level;for(DWORD s=0;s<16;s++)look(d,s);}
  HRESULT sampler(IDirect3DDevice9* d,DWORD s,D3DSAMPLERSTATETYPE k,DWORD v){
+  if(s<16&&!recording&&(k==D3DSAMP_MINFILTER||k==D3DSAMP_MIPFILTER||k==D3DSAMP_MAXANISOTROPY)){
+   Look& l=looks[s];(k==D3DSAMP_MINFILTER?l.min:k==D3DSAMP_MIPFILTER?l.mip:l.most)=v;
+   if(k==D3DSAMP_MIPFILTER)d->SetSamplerState(s,k,v);return look(d,s);}
   if(k==D3DSAMP_MIPMAPLODBIAS&&s<16&&!recording){
    memcpy(&t.bias[s],&v,4);
-   if(on&&low&&smaller()){float b=t.bias[s]+sharper();memcpy(&v,&b,4);}
+   if(on&&low){float b=t.bias[s]+sharper();memcpy(&v,&b,4);}
   }
   return d->SetSamplerState(s,k,v);
  }
- float sharper()const{return std::log2(float(w)/W)-.5f;}   // textures as detailed as the finished picture, not as the small one
+ // Textures as detailed as the finished picture, not as the small one. At full size too: many pictures a part of a pixel apart carry more than one of them.
+ float sharper()const{return smaller()||phase?std::log2(float(w)/W)-.5f:0.f;}
  HRESULT wipe(IDirect3DDevice9* d,DWORD n,const D3DRECT* r,DWORD f,D3DCOLOR c,float z,DWORD st){
   if(on&&low&&(f&D3DCLEAR_ZBUFFER)&&find(wantZ))clearZ=z;
   if(!on||!scaled0||!n||!r)return d->Clear(n,r,f,c,z,st);
@@ -315,7 +334,8 @@ struct Scale {
  void settle(IDirect3DDevice9* d){
   sentOk=false;view(d);const RECT c=t.cut;setCut(d,&c);
   for(auto& x:t.tex)if(x)if(Item* i=find(x))rebind(d,*i);
-  if(smaller()){sendSizes(d);biases(d);}
+  if(smaller())sendSizes(d);
+  biases(d);
  }
  void biases(IDirect3DDevice9* d){
   for(DWORD s=0;s<16;s++){float b=t.bias[s]+(low?sharper():0.f);DWORD v;memcpy(&v,&b,4);d->SetSamplerState(s,D3DSAMP_MIPMAPLODBIAS,v);}
@@ -330,6 +350,7 @@ struct Scale {
   depth(d);
   t.view=v;t.cut=c;settle(d);
  }
+ bool centred=false;
  bool begin(IDirect3DDevice9* d,unsigned sw,unsigned sh,FILE* out){
   end(d);
   log=out;failed=false;
@@ -337,7 +358,7 @@ struct Scale {
   w=sw;h=sh;
   char edgeFlag[2]{};
   const bool center=!(GetEnvironmentVariableA("IV6_EDGE_CENTER",edgeFlag,2)==1&&edgeFlag[0]=='0');
-  SceneOrigin::begin(w,h,smaller()&&center);
+  centred=smaller()&&center;SceneOrigin::begin(w,h,centred);Subpixel::place(0,centred);
   phases=unsigned(std::ceil(8.f*(float(W)/w)*(float(W)/w)));
   // From here on everything is followed. What was set before is asked for once.
   d->GetViewport(&t.view);d->GetScissorRect(&t.cut);
@@ -359,7 +380,7 @@ struct Scale {
   part(d,false);seen=false;
   for(auto& i:items)flip(d,*i.second,false);
   for(auto& i:items)drop(*i.second);
-  on=false;phase=0;w=W;h=H;
+  on=false;phase=0;Subpixel::place(0,false);fade.tick(false);w=W;h=H;
  }
  // The scene is complete. Gives the picture FSR starts from and the one it has to fill.
  bool scene(IDirect3DDevice9* d,Item*& item){
@@ -389,9 +410,10 @@ struct Scale {
   SceneOrigin::report(log);
   if(failed){end(d);return;}
   if(!seen&&!missed)return;
-  if(missed>2){seen=false;missed=0;phase=0;return;}
+  if(missed>2){seen=false;missed=0;phase=0;Subpixel::place(0,centred);fade.tick(false);return;}
   if(!seen)return;
-  phase=Subpixel::ready?phase%phases+1:0;
+  phase=Subpixel::ready?phase%phases+1:0;Subpixel::place(phase,centred);
+  fade.tick(phase!=0);
   part(d,true);
  }
 };

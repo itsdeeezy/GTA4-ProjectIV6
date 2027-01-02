@@ -122,8 +122,10 @@ function defaults() {
   flags.winter = "1";
 }
 function receive(v) {
+  if ("presets" in v && state) state.graphics = v.presets;
   if (v.options) {
     tweaks = v.options;
+    if (v.applied != null) toast(v.presets.names[v.applied] + " saved · Applies on next launch");
     draw();
     return;
   }
@@ -134,7 +136,7 @@ function receive(v) {
       opt.on = v.value > 0;
     }
     toast("Saved · Applies on next launch");
-    if (page === "settings") draw();
+    draw();
     return;
   }
   if (v.pausable === false) {
@@ -414,9 +416,17 @@ function draw() {
       (managed
         ? old
           ? button("play", "Play GTA IV", "soft", "play")
-          : button("settings", "Mod settings", "soft", "features")
+          : button("settings", "Graphics and settings", "soft", "features")
         : button("customize", "Customize", "soft", "features")) +
       "</div></div></div>";
+    if (managed && !old && state.graphics)
+      h += strip(
+        "setup",
+        "Graphics · " + esc(state.graphics.names[state.graphics.current] || "Custom"),
+        "Five presets from most fps to best picture, and every feature on its own.".replace("Five", state.graphics.names.length > 4 ? "Five" : "Four"),
+        small("settings", "Change", "features"),
+        "p",
+      );
     h +=
       '<div class="title between">Your installation <small>' +
       (valid ? free + " GB free" : "Windows 10 / 11") +
@@ -456,7 +466,7 @@ function draw() {
         "renderer",
         "standard",
         "Standard",
-        "Vulkan 1.3 · Includes IV6 Fix, script hooks, the 64-bit renderer and optional AMD FSR with frame generation.",
+        "DirectX 12 and Vulkan 1.3 · Includes IV6 Fix, script hooks, the 64-bit renderer and optional AMD FSR with frame generation.",
       ) +
       choice(
         "renderer",
@@ -583,8 +593,9 @@ function draw() {
       if (state.saved?.snow === "1")
         h +=
           '<div class="notice">Installed with Snow Only. Adjust snow, tracks and weather below. You can enable other installed features individually.</div>';
+      h += graphics();
       h +=
-        '<div class="text">Close GTA IV before editing. Changes are saved immediately and apply on the next launch. Each edit backs up the original settings file.</div><div class="row"><input id="search" type="search" placeholder="Search ' +
+        '<div class="text gap">Close GTA IV before editing. Changes are saved immediately and apply on the next launch. Each edit backs up the original settings file.</div><div class="row"><input id="search" type="search" placeholder="Search ' +
         tweaks.length +
         ' switches" class="grow" aria-label="Search settings" value="' +
         esc(search) +
@@ -742,8 +753,60 @@ function dependency(o) {
     ? '<small class="hint">Requires ' + esc(match.label) + "</small>"
     : "";
 }
+// What each graphics preset does. The values are in settings.rs.
+const presetText = {
+  standard: [
+    "The most fps. Upscaling, GTA IV’s own sky and lighter snow.",
+    "Real clouds and sky, smooth edges, sharp textures. Runs on most PCs.",
+    "Adds real shadows from every lamp. For GeForce RTX and Radeon RX 6000 or newer.",
+    "Adds light from neon signs and reflections on cars. For fast RTX cards.",
+    "Light travels from wall to wall, as it does outside. The best picture, for the fastest cards.",
+  ],
+  rtx: [
+    "The most fps. Fewer light rays, lighter fog and snow.",
+    "Full snow and detail with fewer light rays.",
+    "More light rays for a calmer picture.",
+    "Every light ray and the finest fog. For the fastest cards.",
+  ],
+};
+// A starting point by the name of the graphics card. Players can pick any other.
+function advised(rtx) {
+  const [, kind, family, tier] = /(RTX|GTX)\s*(\d\d)(\d\d)/.exec(state.rtx?.card || "") || [];
+  if (rtx) return family >= 40 && tier >= 80 ? 3 : family >= 30 && tier >= 70 ? 2 : family >= 30 && tier >= 60 ? 1 : 0;
+  if (kind === "GTX") return 0;
+  if (kind !== "RTX") return 1;
+  return family >= 40 && tier >= 80 ? 3 : tier >= 70 || family >= 40 ? 2 : 1;
+}
+function graphics() {
+  const g = state.graphics;
+  if (!g) return "";
+  const rtx = state.saved?.renderer === "rtx";
+  const best = advised(rtx);
+  return (
+    '<div class="group between">Graphics preset<small>' +
+    (g.current == null ? "Custom · your own choices" : "") +
+    '</small></div><div class="grid graphics">' +
+    g.names
+      .map(
+        (name, i) =>
+          '<button class="option" data-action="graphics:' + i + '" aria-pressed="' + (g.current === i) +
+          '"><div class="between"><b>' + esc(name) + "</b>" +
+          (g.current === i ? '<span class="pink">' + icon("check") + "</span>" : i === best ? badge("FOR YOUR PC", true) : "") +
+          "</div><small>" + presetText[rtx ? "rtx" : "standard"][i] + "</small></button>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+const filterText = [
+  "Blurs streets and walls at a distance, as GTA IV does.",
+  "A little sharper at flat angles.",
+  "Sharper at flat angles.",
+  "Sharp streets and walls.",
+  "The sharpest streets and walls, for hardly any fps.",
+];
 const fsrText = [
-  "Off. The picture is the game’s own.",
+  "Off. With ray tracing on, native AA still smooths every edge.",
   "Full size, only smoother edges. Costs some fps.",
   "Draws the world at 67% and rebuilds it. Looks close to full size.",
   "Draws the world at 59% and rebuilds it.",
@@ -766,6 +829,10 @@ function about(o) {
           ? (o.value ? "Sharper. Needs a GeForce RTX card; without one AMD FSR does the work." : "Works on every graphics card.")
         : key === "RayTracing"
           ? raysText[o.value] + " Needs a graphics card with ray tracing."
+        : key === "TextureFilter"
+          ? filterText[o.value]
+        : key === "RayEdges"
+          ? "Uses NVIDIA DLAA or AMD FSR at full size when Upscaling is off."
         : key === "CarPaint"
           ? "Lacquer, metal flakes and traced reflections on every car. Shown with Ray tracing: Full or Path tracing."
         : key === "Sky"
@@ -775,7 +842,7 @@ function about(o) {
         : key === "WindForces"
           ? "Gusts push high cars, motorbikes, boats and helicopters in a storm."
         : key === "LivingWater"
-          ? "Waves follow the wind, boats leave a wake and everything that falls in makes rings."
+          ? "Off: GTA IV’s own water. On: waves follow the wind, boats leave a wake and everything that falls in makes rings."
         : key === "Season"
           ? (o.value === 1 ? "New York from snow to summer. Winter snow keeps growing until March." : "Trees and streets follow at the next start of the game.")
         : key === "Drift"
@@ -821,6 +888,8 @@ function visualHint(name) {
 const also = {
   FSRMode: "AMD FSR NVIDIA DLSS super resolution fps sharp",
   Upscaler: "AMD FSR NVIDIA DLSS super resolution",
+  TextureFilter: "anisotropic AF 16x sharp blurry textures",
+  RayEdges: "anti-aliasing antialiasing AA DLAA jagged",
   FSRFrameGeneration: "AMD FSR NVIDIA DLSS frame gen FG fps multi",
   RayTracing: "RTX path tracing light shadows neon",
   CarPaint: "reflections ray tracing vehicle metallic",
@@ -1229,6 +1298,10 @@ document.addEventListener("click", (e) => {
     document
       .querySelector('[data-action="' + a + '"]')
       ?.focus({ preventScroll: true });
+    return;
+  }
+  if (a.startsWith("graphics:")) {
+    window.ipc.postMessage(JSON.stringify({ action: "graphics", preset: +a.slice(9) }));
     return;
   }
   if (a.startsWith("tab")) {

@@ -11,6 +11,7 @@ using Pt = GTA.Native.Pointer;
 // Main script tick calls Update after invoking the callback at audible onset.
 internal static class ExhaustFX86 {
     [DllImport("VIMinimap.asi",CallingConvention=CallingConvention.Cdecl)] static extern int MM_Flame(float[] s,int n,float power,float len,float glow,float x,float y,float z);
+    [DllImport("VIMinimap.asi",CallingConvention=CallingConvention.Cdecl)] static extern void MM_FlameCar(float px,float py,float pz,float fx,float fy,float fz,float rx,float ry,float rz,float warm);
     [DllImport("VIMinimap.asi",CallingConvention=CallingConvention.Cdecl,CharSet=CharSet.Ansi)] static extern void MM_UI(int slot,string cmds);
     public static int Requests,Rendered,LightCount,JetCount,RemixFrames;
     public static string Fault="";
@@ -109,8 +110,9 @@ internal static class ExhaustFX86 {
             if(cam==0){Function.Call("GET_GAME_CAM",c);cam=(int)c;if(cam==0)return;}
             Function.Call("GET_CAM_POS",cam,a,b,d); Vector3 cp=new Vector3((float)a,(float)b,(float)d),dif=cp-o;
             int mode=0;
-            try {mode=MM_Flame(tips,n,k,length,hot?4f:3f,Vector3.Dot(dif,x),Vector3.Dot(dif,y),Vector3.Dot(dif,z));}
+            try {MM_FlameCar(o.X,o.Y,o.Z,y.X,y.Y,y.Z,x.X,x.Y,x.Z,1);mode=MM_Flame(tips,n,k,length,hot?4f:3f,Vector3.Dot(dif,x),Vector3.Dot(dif,y),Vector3.Dot(dif,z));}
             catch(Exception ex){api=false;Fault=ex.GetType().Name;return;}
+            if(mode==3){if(ui){MM_UI(19,"");ui=false;}remix=true;JetCount+=n;return;}
             if(mode>0){
                 if(ui){MM_UI(19,"");ui=false;}
                 remix=true;

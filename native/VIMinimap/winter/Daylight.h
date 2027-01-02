@@ -7,7 +7,7 @@
 // longer presses what is dark; at dusk fog, sky and grading are blue-grey instead of ultramarine. Indoors and at night nothing changes.
 namespace Daylight {
 struct Col{DWORD v[132];float& f(int i){return *(float*)&v[i];}};      // one hour of one weather, 0x210 bytes
-enum{A0=4,A1=5,SKY=9,FOG=11,EXPOSURE=34,GRADE=38,DESAT=40,GAMMA=42,GAMMAFAR=45,TEMPER=53,SKYRGB=56,HORIZON=60,EAST=64,SKYBRIGHT=129};
+enum{A0=4,A1=5,SKY=9,FOG=11,EXPOSURE=34,BLOOM=37,GRADE=38,DESAT=40,GAMMA=42,GAMMAFAR=45,TEMPER=53,SKYRGB=56,HORIZON=60,EAST=64,SKYBRIGHT=129};
 static Col* table=nullptr;static Col was[11],now[11];static bool on=false,bad=false;static float amount=-1,applied=-1,neutral=.4f;
 static float to(float a,float b,float t){return a+(b-a)*t;}
 static DWORD tint(DWORD c,int r,int g,int b,float t){
@@ -67,6 +67,7 @@ static void update(){
  static const float bright[11]={0,0,.30f,.80f,1,1,.75f,0,0,0,0},low[11]={0,0,.80f,.25f,0,0,1,0,0,0,0};      // the white day; the sun low over snow
  for(int h=0;h<11;h++){
   Col c=was[h];const float d=day[h]*s,n=(1-day[h])*s,b=bright[h]*s*white,l=low[h]*s*white;
+  c.f(BLOOM)*=1-s*(.90f-.15f*day[h]);      // this weather lets everything bloom (its threshold is 0, a clear one has .3 to .6): windows ran over whole towers at night, and by day the distance was milk
   c.f(EXPOSURE)*=1+.34f*d;c.f(A0)*=1+.40f*d*bounce;c.f(A1)*=1+.40f*d*bounce;c.f(SKY)*=1+.20f*d;
   c.f(GAMMAFAR)=to(c.f(GAMMAFAR),1.f,d);c.f(DESAT)=to(c.f(DESAT),.90f,d);      // the file calls it desaturation, 1 is full colour
   c.f(TEMPER)=to(c.f(TEMPER),-3.f,d);

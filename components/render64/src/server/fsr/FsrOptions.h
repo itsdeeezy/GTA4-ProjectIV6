@@ -14,12 +14,13 @@ struct Options {
     bool sky = false;  // Sky: clouds, air and weather of our own (needs LivingWater.asi, which knows the weather)
     bool paint = true; // CarPaint: lacquer, flakes and traced reflections on cars (with RayTracing 2 or 3)
     int dlss = 0;      // Upscaler: 0 = AMD FSR, 1 = NVIDIA DLSS where the card has it
+    int filter = 0;    // TextureFilter: 0 the game's own, 1 to 4 = 2x, 4x, 8x, 16x anisotropic
     float ratio() const {
         static const float by[] = {1.f, 1.f, 1.5f, 1.7f, 2.f};
         return by[mode];
     }
     unsigned size(unsigned full) const { return mode < 2 ? full : unsigned(std::lround(full / ratio())); }
-    bool operator==(const Options& o) const { return mode == o.mode && frameGen == o.frameGen && rays == o.rays && dlss == o.dlss && sky == o.sky && paint == o.paint; }
+    bool operator==(const Options& o) const { return mode == o.mode && frameGen == o.frameGen && rays == o.rays && dlss == o.dlss && sky == o.sky && paint == o.paint && filter == o.filter; }
 };
 
 inline Options read(const wchar_t* ini) {
@@ -34,6 +35,12 @@ inline Options read(const wchar_t* ini) {
     o.sky = GetPrivateProfileIntW(L"Winter", L"Sky", 0, ini) != 0;
     o.paint = GetPrivateProfileIntW(L"Winter", L"CarPaint", 1, ini) != 0;
     o.dlss = GetPrivateProfileIntW(L"Winter", L"Upscaler", 0, ini) == 1;
+    o.filter = (int)GetPrivateProfileIntW(L"Winter", L"TextureFilter", 4, ini);
+    if (o.filter < 0 || o.filter > 4) o.filter = 4;
+    // What the rays add comes after the game has smoothed its edges. Without an upscaler every outline of it would show steps,
+    // so the finished picture gets native anti-aliasing at full size: DLAA on a GeForce RTX, FSR on the others.
+    // RayEdges=0 leaves it out, for those who want the bare picture.
+    if (o.rays && !o.mode && GetPrivateProfileIntW(L"Winter", L"RayEdges", 1, ini)) { o.mode = 1; o.dlss = 1; }
     return o;
 }
 

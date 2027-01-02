@@ -326,7 +326,7 @@ public class VIDrive : Script
         if (!alive || !driver) { if (focus) FocusEnd(alive ? "out of the driver's seat" : "dead"); }
         if ((v != lastVeh || !wasIn) && driver)
         {
-            lastVeh = v; kit = KitOf(v, false); if (kit == null) kit = StreetRoll(v);
+            assistReady=false; lastVeh = v; kit = KitOf(v, false); if (kit == null) kit = StreetRoll(v);
             lastSpd = 0f; pullWindow=shiftWindow=0; nePrev=false; nitroLeft = 1f; engAdded = 0f; nitroLatched = false; boostFx = 0f; FlamesOff("another car");
             if (kit != null)
             {
@@ -346,9 +346,15 @@ public class VIDrive : Script
         bool fg = Fg(); ushort pad = fg ? PadButtons() : (ushort)0;
         if (hornLog && driver) HornLog(pad);
         bool hasN = false;
-        if (driver && Parts && kit != null) { Performance(v, dt, fg, pad); hasN = kit.nitro; }
+        if (driver && Parts && kit != null && fg && !Game.Paused && Player.CanControlCharacter) {
+            Performance(v,dt,fg,pad);hasN=kit.nitro;
+        } else {
+            assistReady=false;pullWindow=shiftWindow=0;
+            nitroLatched=nitroWas=nitroHeldWas=false;
+            boostFx=0;boostEndAt=-99;
+            FlamesOff("drive control suspended");
+        }
         if (telem && driver && v != null) Telemetry(v, fg, now);
-        else FlamesOff("no parts");
         float pubN = hasN ? nitroLeft + (boostFx > 0.05f ? 10f : 0f) : -1f;
         if (pubN != pubLast) { pubLast = pubN; try { AppDomain.CurrentDomain.SetData("VI.Drive.Nitro", pubN); } catch { } }
         if (NeonReady && Parts && lastVeh!=null)
@@ -369,7 +375,23 @@ public class VIDrive : Script
     }
 
     // engine and nitrous: a share of what the car gains, a push while the bottle lasts
+    bool assistReady;
     float pullWindow,shiftWindow;
+    // Add only the forward component. SET_CAR_FORWARD_SPEED can also
+    // discard steering slip and suspension velocity on a ramp or after a cut.
+    static bool AssistDelta(float x,float y,float z,float vx,float vy,float vz,
+                            float add,out float ax,out float ay) {
+        ax=ay=0;
+        float norm=x*x+y*y;
+        if(!(add>0 && add<=3 && norm>.64f && norm<=1.05f && Math.Abs(z)<.55f &&
+             Math.Abs(vz)<10 && Math.Abs(vx)<100 && Math.Abs(vy)<100))return false;
+        float scale=1f/(float)Math.Sqrt(norm);
+        x*=scale;y*=scale;
+        float f=x*vx+y*vy;
+        if(f<1.5f || Math.Abs(vx*y-vy*x)>Math.Min(1.5f,.095f*f))return false;
+        ax=x*add;ay=y*add;
+        return true;
+    }
     static float ShiftAssist(int stage,float gain,float dt,ref float pull,ref float shift) {
         if(stage<1 || gain < -1.6f || gain>12f || dt<=0 || dt>.12f) {pull=shift=0;return 0;}
         if(gain>1.3f) {pull=Math.Min(.24f,pull+dt);shift=0;return 0;}
@@ -387,7 +409,12 @@ public class VIDrive : Script
         float spd = 0f; try { spd = v.Speed; } catch { return; }
         float gain = (spd - lastSpd) / dt; lastSpd = spd;
         bool wheels = false; try { wheels = Function.Call<bool>("IS_VEHICLE_ON_ALL_WHEELS", v); } catch { }
-        bool straight = Straight(v, spd);
+        Vector3 travel; bool straight = Straight(v,spd,dt,out travel);
+        // Require consecutive grounded samples. The first after returning from
+        // a shop, cutscene or jump establishes a baseline, never an impulse.
+        bool stable = wheels && assistReady;
+        assistReady = wheels;
+        if(!stable){gain=0;pullWindow=shiftWindow=0;}
         // (NX8, NX11) a held burst burns on through wobbles, turns and slides like GTA 6's (a bike's lean, a car swinging to the
         // kerb broke it, flames off 0.8 s): only the push itself waits for the frames that go straight with the wheels down
         float add = 0f;
@@ -396,11 +423,11 @@ public class VIDrive : Script
         // 10-degree "straight" test), so the slip the tyres turn the car with was wiped each frame; and the grip assist below rewrote
         // the velocity in every bend at full throttle. Now: the push only while he is not steering, no velocity rewrite in bends.
         bool steering = !testOld && Steering(fg);
-        if (kit.engine > 0 && wheels && straight && !steering && spd > 2f && spd < 75f && gain > 0.4f && gain < 25f) { float e = gain * ENGINE_K[kit.engine] * dt; add += e; engAdded += e; telEng += e; }
+        if (kit.engine > 0 && stable && straight && !steering && spd > 2f && spd < 75f && gain > 0.4f && gain < 25f) { float e = gain * ENGINE_K[kit.engine] * dt; add += e; engAdded += e; telEng += e; }
         // GTA 6: the button only fires the nitrous at full throttle (Hold, or Press once to start / again to stop)
         // Pair each engine with torque fill during brief full-throttle
         // interruptions. Leave launches, braking, slides and impacts alone.
-        if(matched && kit.engine>0 && wheels && spd>6f && spd<60f && Throttle(fg) &&
+        if(matched && kit.engine>0 && stable && spd>6f && spd<60f && Throttle(fg) &&
            !v.isRequiredForMission && v.Model.isCar && !Function.Call<bool>("GET_MISSION_FLAG") &&
            !Key(0x20) && !Key(0x53) && (pad&4096)==0) {
             if(straight && !steering) { float sa=ShiftAssist(kit.engine,gain,dt,ref pullWindow,ref shiftWindow); add+=sa; telShift+=sa; }
@@ -433,12 +460,22 @@ public class VIDrive : Script
         {
             if (!nitroWas) { nitroBursts++; Log("nitrous: burst " + nitroBursts + " at " + (int)(spd * 3.6f) + " km/h, bottle " + (int)(nitroLeft * 100) + " %"); }
             nitroLeft = Math.Max(0f, nitroLeft - dt / NitroSeconds); nitroUsedAt = now; boostEndAt = now;
-            if (spd < 80f && straight && wheels) add += NitroPush * dt;      // (NX9: a push in a wheelie threw the PCJ 3 m up - wheels down only)
+            if (spd < 80f && straight && stable && !steering) add += NitroPush * dt;      // (NX9: a push in a wheelie threw the PCJ 3 m up - wheels down only)
             if (nitroLeft <= 0.01f) { Log("nitrous: the bottle is empty at " + (int)(spd * 3.6f) + " km/h"); nitroLatched = false; needRelease = held; }
         }
         else if (now - nitroUsedAt > 1.5) nitroLeft = Math.Min(1f, nitroLeft + dt / NitroRefill);
         nitroWas = boosting;
-        if (add > 0f) { try { Function.Call("SET_CAR_FORWARD_SPEED", v, spd + add); lastSpd = spd + add; } catch { } }
+        if (add>0f && stable && straight && !steering) {
+            try {
+                Vector3 axis=v.Direction,vel=travel;float ax,ay;
+                if(AssistDelta(axis.X,axis.Y,axis.Z,vel.X,vel.Y,vel.Z,add,out ax,out ay)){
+                    // A center impulse leaves the base physics in charge of slip,
+                    // springs and contact. Do not set Vehicle.Velocity on CE.
+                    v.ApplyForce(new Vector3(ax,ay,0f));
+                    lastSpd=spd+add;
+                }
+            }catch{assistReady=false;}
+        }
         // the look: flames held 0.15 s past a one-frame gap (a bump must not blink them), the screen eased in and out
         bool show = (kit.nitro && now - boostEndAt < 0.15) || testFlames;
         boostFx += ((show ? 1f : 0f) - boostFx) * Math.Min(1f, dt * (show ? 9f : 3.2f)); if (boostFx < 0.01f) boostFx = 0f;
@@ -452,7 +489,7 @@ public class VIDrive : Script
     double noThrottleSaid = -99, holdOffUntil;
     bool Steering(bool fg)
     {   // his hands on the wheel: the left stick off centre, or the steer keys / game keys held
-        if (Math.Abs(padLX) > 7000) return true;
+        if (Math.Abs(padLX) > 4200) return true;
         if (fg && (Key(0x41) || Key(0x44) || Key(0x25) || Key(0x27))) return true;
         try { if (fg && (Game.isGameKeyPressed(GameKey.MoveLeft) || Game.isGameKeyPressed(GameKey.MoveRight))) return true; } catch { }
         return false;
@@ -861,6 +898,7 @@ public class VIDrive : Script
                 Vector3 ax = mr - o, ay = mf - o; ax.Normalize(); ay.Normalize(); Vector3 az = Vector3.Cross(ax, ay), d = cp - o;
                 cx = Vector3.Dot(d, ax); cy = Vector3.Dot(d, ay); cz = Vector3.Dot(d, az);
             }
+            if (carApi) { Vector3 ax = mr - o, ay = mf - o; ax.Normalize(); ay.Normalize(); try { MM_FlameCar(o.X, o.Y, o.Z, ay.X, ay.Y, ay.Z, ax.X, ax.Y, ax.Z, 0f); } catch { carApi = false; } }      // which car: VI Minimap finds it among the game's own draws
             {   // (1210 h) lead each marker by its last step (a teleport, a new car or a gap in the ticks: no lead this frame)
                 // NF c_side: the gap changed frame to frame with the frame time - so the step is the last one scaled to THIS frame's
                 // step (Game.LastFrameTime, the one the game is about to move the car by)
@@ -880,8 +918,8 @@ public class VIDrive : Script
         int st = 0;
         try { st = MM_Flame(flArr, n, Math.Max(boostFx, testFlames ? 1f : 0f), FlameLen, FlameGlow, cx, cy, cz); flOn = true; }
         catch (Exception ex) { FlameApi = false; Log("flames: no RTX flames here (" + ex.GetType().Name + ") - drawn jets"); return false; }
-        if (st != flSt) { flSt = st; if (flSaid++ < 12) Log("flames: " + (st == 2 ? "RTX flames - drawn in the scene by VI Minimap" : st == 1 ? "waiting for VI Minimap's RTX flames (drawn jets meanwhile)" : "no RTX Remix here - drawn jets") + ", " + n + " pipe(s), glow " + N(FlameGlow) + ", length " + N(FlameLen)); }
-        if (st > 0)
+        if (st != flSt) { flSt = st; if (flSaid++ < 12) Log("flames: " + (st == 3 ? "real flames in the scene, by VI Minimap" : st == 2 ? "RTX flames - drawn in the scene by VI Minimap" : st == 1 ? "waiting for VI Minimap's RTX flames (drawn jets meanwhile)" : "no RTX Remix here - drawn jets") + ", " + n + " pipe(s), glow " + N(FlameGlow) + ", length " + N(FlameLen)); }
+        if (st == 1 || st == 2)
         {   // the car's frame for the frame being drawn: its origin, 1 m forward, 0.5 m right - inside the body, near black, never seen
             try
             {
@@ -891,7 +929,7 @@ public class VIDrive : Script
             }
             catch { }
         }
-        return st == 2;
+        return st >= 2;
     }
     // GTA 6's nitrous flame, drawn (NX3; NX2's polygons read as flat blue planes): soft light from each pipe - VI Minimap's
     // "glow" blob stretched along the jet and ADDED (MM_UI "F", additive), in layers: a wide blue haze, the flame body tapering
@@ -1109,16 +1147,20 @@ public class VIDrive : Script
         UG(ui, 0f, 0f, 210f, 720f, 40, 110, 230, 0.26f * k, 40, 110, 230, 0f);
         UG(ui, 1070f, 0f, 210f, 720f, 40, 110, 230, 0f, 40, 110, 230, 0.26f * k);
     }
-    Vector3 lastPos; bool Straight(Vehicle v, float spd)
-    {   // the car goes where it points (no slide, no spin): only then is a forward push harmless
-        try
-        {
-            Vector3 p = v.Position, d = p - lastPos; lastPos = p; d.Z = 0f; float len = d.Length();
-            if (len < 0.01f || spd < 1f) return true;
-            d.Normalize(); Vector3 f = v.Direction; f.Z = 0f; if (f.Length() < 0.3f) return false; f.Normalize();
-            return Vector3.Dot(d, f) > 0.985f;      // (NX9: level only - a bike's nose-up wheelie read as off line)
-        }
-        catch { return false; }
+    Vector3 lastPos;
+    bool Straight(Vehicle v,float spd,float dt,out Vector3 travel)
+    {
+        travel=Vector3.Zero;
+        try {
+            // CE can report heading times speed even when sliding sideways.
+            Vector3 p=v.Position,d=p-lastPos;lastPos=p;
+            float len=d.Length();
+            if(!(assistReady && dt>0 && dt<.1f && spd>1 && len>.002f &&
+                 len<Math.Min(6f,spd*dt*3f+.18f)))return false;
+            travel=d*(spd/len);
+            Vector3 a=v.Direction;
+            return Vector3.Dot(a,travel)>.988f*spd;
+        }catch{assistReady=false;return false;}
     }
     // ---- (1210 c) the neon: GTA 6's under-glow is four tubes - along both sills (wheel arch to wheel arch) and across both
     // bumpers - so the street lights up as a band hugging the car's outline. His note on the old one: "atleast make them look
@@ -1338,6 +1380,7 @@ public class VIDrive : Script
     // ---- drawing (VI Minimap's UI layer, 1280 x 720 units)
     [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] static extern void MM_UI(int slot, string cmds);
     [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl)] static extern int MM_Neon(float[] s, int n, float r, float g, float b, float radiance, float tube);
+    [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl)] static extern void MM_FlameCar(float px, float py, float pz, float fx, float fy, float fz, float rx, float ry, float rz, float warm); bool carApi = true;
     [DllImport("VIMinimap.asi", CallingConvention = CallingConvention.Cdecl)] static extern int MM_Flame(float[] s, int n, float power, float len, float glow, float camx, float camy, float camz);
     bool uiOn = true; readonly bool[] uiSent = new bool[17];
     readonly System.Text.StringBuilder ui = new System.Text.StringBuilder(), cui = new System.Text.StringBuilder();

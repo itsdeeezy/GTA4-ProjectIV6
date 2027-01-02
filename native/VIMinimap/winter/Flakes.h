@@ -222,12 +222,15 @@ static void soft(std::vector<Vtx>& b,P p,P x,P y,UINT kind,DWORD c){
 // Snow haze, after four photos of New York in snow. How much of a wall is left at distance x is exp(-(x*thick)^bend): clear to 40 m,
 // half at 100 m, a trace at 225 m in ordinary snowfall; in a blizzard half at 60 m and gone by 150.
 static float bend(){return 1.7f-.42f*w.bliz;}
+// 1 = as before. With our own sky and ClearDistance on: what is left of the haze of calm weather. That sky has an air of its own, and this one on top of it painted
+// far towers flat white. A blizzard keeps all of it.
+static std::atomic<float> airLeft{1.f};
 static float density(float gust){
  const float h=w.haze*T_fog;if(h<=0)return 0;
  // By day the air of the white day hid too much: far fronts stood at 134 where they are 89 under RTX, the avenue looked milky (Snow1357). A snowstorm and the night keep theirs.
  const float calm=(1-T_wclear*Daylight::white*(1-f.night))*.0081f*(.50f+.50f*std::min(1.5f,f.fall))*(.20f+.80f*std::min(1.25f,w.rate)),      // light snow, clearer air
   peak=.0139f*(.84f+.32f*gust);
- return powf(h,.6f)*(calm+(peak-calm)*w.bliz);
+ return powf(h,.6f)*(calm*(airLeft*(airLeft<1?1-.6f*f.night:1)+(1-airLeft)*sat(w.bliz*2))+(peak-calm)*w.bliz);
 }
 static float density(){return density(w.gust);}
 static P sprayWind(){return w.on?w.wind:P{f.wind*4,0,0};}
@@ -498,9 +501,9 @@ float4 main(float2 uv:TEXCOORD0,float2 n:TEXCOORD1,float2 pixel:VPOS):COLOR0{
  burnt=(1-saturate((pure-.30)*6))*(1-sky)*max(shown.x*saturate((d-16)*.03)*(1-lens.z)*saturate(air.x*200),shown.y*saturate((d-lerp(130,290,lens.z))*.009)*saturate(air.x*1500));}
  T*=1-.95*burnt;
  // their light in the snow around them: a soft ring in their own colour, and at night a wide glow
- float3 ring=tex2D(lit,uv).rgb;float glare=max(ring.r,max(ring.g,ring.b));ring=ring/max(glare,.02)*float3(1,.95,.9);glare=lerp((1-exp(-5*glare*glare-1.2*glare))*saturate(1.25*(1-T)-.06),(1-exp(-2.6*glare*glare-.9*glare))*saturate(.07+1.1*(1-T)),lens.z)*exp(-.22*tau)*.85;
+ float3 ring=tex2D(lit,uv).rgb;float glare=max(ring.r,max(ring.g,ring.b));ring=ring/max(glare,.02)*float3(1,.95,.9);glare=lerp((1-exp(-5*glare*glare-1.2*glare))*saturate(1.25*(1-T)-.06),(1-exp(-2.6*glare*glare-.9*glare))*saturate(.07+1.1*(1-T)),lens.z)*exp(-.22*tau)*.85*(1-dir.w);
  float3 halo=lerp(near,tex2D(wide,uv).rgb,saturate(tau*.8));
- float shine=dot(halo,float3(.3,.59,.11));haze+=halo*saturate(1-max(.11+.9*tone,skyL*1.15)/max(shine,.001))*1.25*lens.z*exp(-.28*tau);      // of what shines, not of the sky
+ float shine=dot(halo,float3(.3,.59,.11));haze+=halo*saturate(1-max(.11+.9*tone,skyL*1.15)/max(shine,.001))*1.25*lens.z*exp(-.28*tau)*(1-dir.w);      // of what shines, not of the sky
  float grain=frac(52.98*frac(dot(pixel,float2(.0671,.00584))))-.5;
  float3 white=lerp(float3(.985,.993,1)*min(.26+1.02*tone,.84),float3(.66,.76,1)*(.02+.95*tone)+near*.35,lens.z);
  float A=1-T*(1-veil);                                          // haze over the running snow over the street
@@ -682,7 +685,7 @@ static void raster(IDirect3DDevice9* d){
   sam(0,zt,false,1);sam(1,rt[2],false,2);sam(2,rt[3],false,1);sam(3,mist,true,2);sam(4,rt[5],false,2);sam(5,rt[7],false,2);sam(6,rt[0],false,2);sam(7,lidTex,false,1);sam(8,rt[9],false,1);
   float zg,ff;static float street=14;if(Snow::Land::peek(eye.x,eye.y,zg,ff))street+=(zg-street)*.05f;
   const P wd=w.wind*(1/std::max(.1f,w.wind.len()));
-  float k[15][4]={{za,zb,f.night,street},{eye.x,eye.y,eye.z,bend()},{look.x,look.y,look.z,0},{tx1.x,tx1.y,tx1.z,0},{ty1.x,ty1.y,ty1.z,0},{thick,170.f,w.bliz,w.gust},{wd.x,wd.y,blow,0},
+  float k[15][4]={{za,zb,f.night,street},{eye.x,eye.y,eye.z,bend()},{look.x,look.y,look.z,airLeft<1?1.f:0.f},{tx1.x,tx1.y,tx1.z,0},{ty1.x,ty1.y,ty1.z,0},{thick,170.f,w.bliz,w.gust},{wd.x,wd.y,blow,0},
    {float(sheet[0]),float(sheet[1]),nb>0&&Headlamp::on()&&f.night>0?1.f:0.f,T_hcut>.5f?0.f:1.f},{float(lidTex&&roofs.ready?roofs.g->x:1<<20),float(roofs.g->y),1.f/Shelter::N,sat((roofs.overhead-.5f)*2.5f)}};
   const P lag=eye-f.cam;for(int i=0;i<3;i++){const bool is=i<nb&&Headlamp::on();const P q=is?beams[i].p-lag:P{0,0,-900},a=is?beams[i].d:P{0,0,-1};k[9+i][0]=q.x;k[9+i][1]=q.y;k[9+i][2]=q.z;k[9+i][3]=is?f.night*Headlamp::T_haze*sat(3.2f-q.len()*.06f):0;k[12+i][0]=a.x;k[12+i][1]=a.y;k[12+i][2]=a.z;}
   const bool hair=hairTex&&hairAt==g_presents;static const float none[4]={2,2,-1,-1};if(hair)sam(9,hairTex,false,1);d->SetPixelShaderConstantF(15,hair?hairRect:none,1);

@@ -9,13 +9,22 @@
 //   1  official FusionFix 5.1: R32F, .5 - .0005 * height, lowest wins; place shifted along the normal, more the further away.
 //   2  FusionFix after 5.1 (not released yet): a depth texture (D24X8) with the same shift; the card compares by itself and gives back the lit share.
 namespace Sun {
-constexpr int R=40,Rn=15;                                 // pixel constants 40..54 and sampler 15: nobody else of ours has them
+constexpr int R=40,Rn=18;                                 // pixel constants 40..57 and sampler 15: nobody else of ours has them
 static IDirect3DTexture9* map=nullptr;static LONG at=-9;static float k[Rn][4]={};static bool bad=false;
 static LONG colourAt=-9;
 struct Kind{bool lights=false,hemisphere=false;float scale=0,mid=0;};      // scale, mid: FusionFix's c139, .0005 and .5
 static std::map<IDirect3DPixelShader9*,Kind> kinds;static Kind now;static int way=0,taken=0;static P towards={-.34f,.46f,.82f};static float soft=0,sunAbove=0;static P bright,sky,keyDirection,lower;
 static const char* const read=R"(
  sampler2D sunMap:register(s15);float4 sunEye:register(c40);float4 sunX:register(c41);float4 sunY:register(c42);float4 sunZ:register(c43);float4 sunCut:register(c44);float4 sunAxis:register(c45);
+ // The light of this hour on snow: where the sun (or the moon) stands and how strong it is, its colour and how strong the sky is, the colour of the sky and how low the sun stands. 1 1 1 and 1 = the even white day of before.
+ float4 snowSun:register(c55);float4 snowSunC:register(c56);float4 snowSkyC:register(c57);
+ // Snow never burns out: what is brighter than a white sheet levels off and keeps its form.
+ float3 snowTop(float3 c){float3 o=max(c-.90,0);return min(c,.90)+.15*(1-exp(-o/.15));}
+ // Snow throws light on rather than back: towards a low sun it is brighter and glows.
+ float snowOn(float3 v){float a=saturate(dot(v,snowSun.xyz)*.5+.5);a*=a;return 1+.45*a*a*snowSkyC.w;}
+ // The same for snow whose light was worked out before, for a fixed sun: new light over old.
+ float3 snowTurn(float3 n){float up=.5+.5*n.z;float3 a=lerp(float3(.330,.352,.392),float3(.448,.464,.492),up),s=float3(.555,.541,.515);
+  return clamp((a*snowSunC.w*snowSkyC.rgb+s*snowSun.w*snowSunC.rgb*saturate((dot(n,snowSun.xyz)+.30)/1.30))/(a+s*saturate((dot(n,float3(-.446,.603,.661))+.30)/1.30)),.5,1.45);}
  float4 sunT[4]:register(c46);float4 sunOff:register(c50);float4 sunShade:register(c51);float4 sunGrid:register(c52);float4 sunFar:register(c53);float4 sunRead:register(c54);
  // p = place seen from the camera, n = out of the surface. xyz = what is left of the daylight here, w = 1 in the sun .. 0 in the shade
  float4 sunAt(float3 p,float3 n){
@@ -171,6 +180,7 @@ static void look(IDirect3DDevice9* d){
   // By night this is the moon, 8.4 bright against a sky of 2.3: a quarter of the light was left in its shadow, on the glow of the city too, which has no shadow. So the yellow lamp alone lit the snow there:
   // brown mud with a hard edge to white snow (Snow1550 s61 s62). More than half of what the shadow takes away stays.
   o[i]=moonlit(o[i]);}o[3]=0;
+ {const float e=.72f*sat(f.night),l=o[0]*.3f+o[1]*.59f+o[2]*.11f;static const float cool[3]={.97f,1,1.05f};for(int i=0;i<3;i++)o[i]+=(l*cool[i]-o[i])*e;}      // the shadow of the moon and of the lamps on snow was ink blue: nearly grey, a little cool
  {const float e=.72f*Daylight::dusk(),l=o[0]*.3f+o[1]*.59f+o[2]*.11f;const float cool[3]={.965f,1,1.055f};if(e>0)for(int i=0;i<3;i++)o[i]+=(l*cool[i]-o[i])*e;}      // the low sun of the file is yellow, its sky cyan: the shade came out violet. Under snow clouds it is grey, a little cool
  colours(L,S,A,r(38));
  static DWORD told=0;static int first=0;if(first<2||GetTickCount()-told>20000){first++;told=GetTickCount();
@@ -178,10 +188,31 @@ static void look(IDirect3DDevice9* d){
   Log("sun shadow on our snow: picture %ux%u kept as %s, soft %.2f texels, steps %.2f, moved out %.3f m near .. %.3f m at the end, reach %.0f m, sun %.2f high %.3f %.3f %.3f, sky %.3f %.3f %.3f, shade %.2f %.2f %.2f, c53 %.5f %.5f %.5f, FusionFix %.2f %.2f %.0f / %.2f",s.Width,s.Height,how[way],soft,step,k[10][0],k[10][0]+k[10][1]+k[10][2]+k[10][3]+(k[13][0]+k[13][1]+k[13][2]+k[13][3])*range,range,sunAbove,bright.x,bright.y,bright.z,sky.x,sky.y,sky.z,o[0],o[1],o[2],r(53)[0],r(53)[1],r(53)[2],ff[0][0],ff[0][1],ff[0][2],ff[5][1]);}
  cast(d,s,third);
 }
+// The sun and the sky of the game, made into numbers for snow. Open ground keeps its brightness (the game's exposure is set for it), what changes is where the light comes from, how much of it is sun,
+// and both colours: long blue shade and warm crests in the evening, soft and even under a closed sky. VIWinter.ini SnowLight = 0: as before.
+static float T_snowlight=-1;
+static void snowLight(){
+ static P way_={-.446f,.603f,.661f},hueS={1,1,1},hueA={1,1,1};static float ka=1,kk=1,low=0;static bool first=true;
+ if(T_snowlight<0){char s[16]="";GetPrivateProfileStringA("Winter","SnowLight","1",s,sizeof s,(g_dir+"..\\VIWinter\\VIWinter.ini").c_str());T_snowlight=std::max(0.f,std::min(1.f,float(atof(s))));}
+ P d={-.446f,.603f,.661f},s={1,1,1},a={1,1,1};float wa=1,wk=1,wl=0;auto lum=[](P p){return p.x*.3f+p.y*.59f+p.z*.11f;};
+ const float g=lum(bright),b=lum(sky);
+ if(T_snowlight>.01f&&colourAt>0&&g_presents-colourAt<200&&keyDirection.z>.03f&&g+b>.01f){
+  d=keyDirection;d.z=std::max(d.z,.14f);d=d.unit();const float wrap=(d.z+.30f)/1.30f,share=std::max(.10f,std::min(.80f,g*wrap/(g*wrap+b+1e-5f))),flat=.866f;
+  wa=std::max(.45f,(1-share)*flat/.470f);wk=std::min(1.95f,share*flat/(.541f*wrap));wl=(1-std::min(1.f,keyDirection.z*1.25f))*share;
+  auto hue=[&](P c,float l,float much){P o={1,1,1};if(l>1e-4f){o={c.x/l,c.y/l,c.z/l};o.x=1+(std::max(.55f,std::min(1.55f,o.x))-1)*much;o.y=1+(std::max(.55f,std::min(1.55f,o.y))-1)*much;o.z=1+(std::max(.55f,std::min(1.55f,o.z))-1)*much;}return o;};
+  // By day the game's sun is a strong yellow (blue .66 of its brightness) for stone and brick: on white it was butter. Only near the horizon the sun is warm on snow; the shade belongs to the blue sky.
+  const float warm=.22f+.63f*std::max(0.f,std::min(1.f,(.55f-keyDirection.z)/.40f));s=hue(bright,g,warm);a=hue(sky,b,.60f);
+  a.x=std::min(a.x,.965f);a.y=std::min(a.y,1.f);a.z=std::max(a.z,1.07f);
+  const float t=T_snowlight;wa=1+(wa-1)*t;wk=1+(wk-1)*t;wl*=t;const P one={1,1,1};s=one+(s-one)*t;a=one+(a-one)*t;
+ }
+ const float q=first||d.dot(way_)<.5f?1.f:.04f;first=false;way_=(way_+(d-way_)*q).unit();hueS=hueS+(s-hueS)*q;hueA=hueA+(a-hueA)*q;ka+=(wa-ka)*q;kk+=(wk-kk)*q;low+=(wl-low)*q;
+ const float v[3][4]={{way_.x,way_.y,way_.z,kk},{hueS.x,hueS.y,hueS.z,ka},{hueA.x,hueA.y,hueA.z,low}};memcpy(k[15],v,sizeof v);
+ static DWORD told=0;if(GetTickCount()-told>20000){told=GetTickCount();Log("light on the snow: sun %.2f %.2f %.2f x %.2f colour %.2f %.2f %.2f, sky x %.2f colour %.2f %.2f %.2f, low %.2f",v[0][0],v[0][1],v[0][2],kk,hueS.x,hueS.y,hueS.z,ka,hueA.x,hueA.y,hueA.z,low);}
+}
 // once, before anything of ours is drawn in this frame
 static void bind(IDirect3DDevice9* d){
  const bool on=map&&!bad&&T_shade>.01f&&g_presents-at<=2;k[0][3]=on?1.f:0.f;k[11][3]=(T_wsnow-1)*Daylight::white*(1-Daylight::dusk());      // sunShade.w: how much lighter snow is by day (ground, ice, roofs, cars)
-d->SetPixelShaderConstantF(R,k[0],Rn);if(!on){if(map&&g_presents-at>600){map->Release();map=nullptr;}return;}
+ snowLight();d->SetPixelShaderConstantF(R,k[0],Rn);if(!on){if(map&&g_presents-at>600){map->Release();map=nullptr;}return;}
  d->SetTexture(15,map);for(auto s:{D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV})d->SetSamplerState(15,s,D3DTADDRESS_CLAMP);for(auto s:{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER})d->SetSamplerState(15,s,way==2?D3DTEXF_LINEAR:D3DTEXF_POINT);      // a depth texture answers with the lit share of four texels
  d->SetSamplerState(15,D3DSAMP_MIPFILTER,D3DTEXF_NONE);d->SetSamplerState(15,D3DSAMP_SRGBTEXTURE,0);d->SetSamplerState(15,D3DSAMP_MIPMAPLODBIAS,0);d->SetSamplerState(15,D3DSAMP_MAXMIPLEVEL,0);
 }

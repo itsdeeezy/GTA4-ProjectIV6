@@ -52,6 +52,7 @@ namespace lw::natives
 			IS_CHAR_IN_ANY_CAR,
 			IS_CHAR_SWIMMING,
 			GET_CHAR_COORDINATES,
+			GET_INTERIOR_FROM_CHAR,
 			GET_CHAR_HEADING,
 			GET_CHAR_VELOCITY,
 			GET_CAR_COORDINATES,
@@ -92,6 +93,7 @@ namespace lw::natives
 			{ "IS_CHAR_IN_ANY_CAR", 0x71184DA3u },
 			{ "IS_CHAR_SWIMMING", 0x75D21B78u },
 			{ "GET_CHAR_COORDINATES", 0x2B5C06E6u },
+			{ "GET_INTERIOR_FROM_CHAR", 0x028227F7u },
 			{ "GET_CHAR_HEADING", 0x057A3AC7u },
 			{ "GET_CHAR_VELOCITY", 0x3B977FD4u },
 			{ "GET_CAR_COORDINATES", 0x2D432EABu },
@@ -283,6 +285,7 @@ namespace lw::natives
 	bool is_char_dead(const ped_t ped) { return call_bool(IS_CHAR_DEAD, ped); }
 	bool is_char_in_any_car(const ped_t ped) { return call_bool(IS_CHAR_IN_ANY_CAR, ped); }
 	bool is_char_swimming(const ped_t ped) { return call_bool(IS_CHAR_SWIMMING, ped); }
+	void get_interior_from_char(const ped_t ped, int* interior) { call_void(GET_INTERIOR_FROM_CHAR, ped, interior); }
 	void get_char_coordinates(const ped_t ped, float* x, float* y, float* z) { call_void(GET_CHAR_COORDINATES, ped, x, y, z); }
 	void get_char_heading(const ped_t ped, float* heading) { call_void(GET_CHAR_HEADING, ped, heading); }
 	void get_char_velocity(const ped_t ped, float* x, float* y, float* z) { call_void(GET_CHAR_VELOCITY, ped, x, y, z); }

@@ -12,12 +12,17 @@ struct Ready final:ID3DBlob{
  SIZE_T STDMETHODCALLTYPE GetBufferSize()override{return n;}
 };
 struct Row{UINT64 key;UINT at,size;};
+// Snow says what it is: a word in front of the code, which Direct3D passes over and the 64-bit renderer looks for.
+static HRESULT snow(IDirect3DDevice9* d,const void* code,SIZE_T size,IDirect3DPixelShader9** out){std::vector<DWORD> w((const DWORD*)code,(const DWORD*)code+size/4);const DWORD say[2]={0x0001fffe,0x53365649};if(!w.empty())w.insert(w.begin()+1,say,say+2);return d->CreatePixelShader(w.data(),out);}
 static std::mutex gate;static bool looked=false;static std::vector<BYTE> store;static std::vector<Row> rows;static pD3DCompile real=nullptr;static int found=0,made=0;static double ms=0;
 static void (*keep)(UINT64,const void*,SIZE_T)=nullptr;      // the tool that writes shaders.bin
 // The preprocessor names belong to it: the ground is one text for two shaders, with and without CARS.
 static UINT64 sum(const void* s,SIZE_T n,const char* target,const D3D_SHADER_MACRO* m){UINT64 h=14695981039346656037ull;for(SIZE_T i=0;i<n;i++)if(((const char*)s)[i]!='\r')h=(h^((const BYTE*)s)[i])*1099511628211ull;auto add=[&](const char* q){for(;q&&*q;q++)h=(h^BYTE(*q))*1099511628211ull;};add(target);for(;m&&m->Name;m++){add("|");add(m->Name);add("=");add(m->Definition);}return h;}
 static void read(){                                         // gate is held
- if(looked)return;looked=true;FILE* f=fopen("VIWinter\\shaders.bin","rb");if(!f){Log("winter shaders: no shaders.bin, compiled when first needed");return;}
+ if(looked)return;looked=true;
+ // Our own builds only: VIWinter\brew.flag keeps what was compiled here, for a new shaders.bin.
+ if(GetFileAttributesA("VIWinter\\brew.flag")!=INVALID_FILE_ATTRIBUTES){DeleteFileA("VIWinter\\brewed.bin");keep=[](UINT64 key,const void* p,SIZE_T n){if(FILE* q=fopen("VIWinter\\brewed.bin","ab")){const UINT size=UINT(n);fwrite(&key,8,1,q);fwrite(&size,4,1,q);fwrite(p,1,n,q);fclose(q);}};}
+ FILE* f=fopen("VIWinter\\shaders.bin","rb");if(!f){Log("winter shaders: no shaders.bin, compiled when first needed");return;}
  UINT h[3]={};bool ok=fread(h,4,3,f)==3&&h[0]==0x31485356&&h[1]<4096&&h[2]<16000000;
  if(ok){rows.resize(h[1]);store.resize(h[2]);ok=fread(rows.data(),sizeof(Row),h[1],f)==h[1]&&fread(store.data(),1,h[2],f)==h[2];for(auto& r:rows)ok=ok&&r.size&&r.size<=h[2]&&r.at<=h[2]-r.size;}
  fclose(f);if(!ok){rows.clear();store.clear();}Log("winter shaders: %u ready in shaders.bin, %u KB",UINT(rows.size()),UINT(store.size()/1024));
@@ -34,12 +39,12 @@ static HRESULT WINAPI compile(LPCVOID text,SIZE_T n,LPCSTR name,const D3D_SHADER
  #undef main
  // No road lanes here. Their two coordinates carry the material UV of
  // the receiver. Two independent rim distances keep corner triangles.
- float4 main(float4 c:COLOR0,float4 m:TEXCOORD3,float4 place:TEXCOORD1,float3 normal:TEXCOORD2,float3 along:TEXCOORD4,float2 pixel:VPOS):COLOR0{
+ So main(float4 c:COLOR0,float4 m:TEXCOORD3,float4 place:TEXCOORD1,float3 normal:TEXCOORD2,float3 along:TEXCOORD4,float2 pixel:VPOS):COLOR0{
   float2 edge=float2(c.a,along.z);
   float2 cover=saturate(edge/max(1.5*fwidth(edge),.0001));
   // No wheels here: what a vertex of a shelf never carries is a constant, so its branches go and the registers are enough.
-  float4 result=bedMain(float4(c.r,0,0,1),float4(0,m.g,0,1),along.xy,float4(place.xyz,0),normal,float3(along.xy,0),float2(0,0),pixel);
-  result.a*=min(c.a,min(cover.x,cover.y));
+  So result=bedMain(float4(c.r,0,0,1),float4(0,m.g,0,1),along.xy,float4(place.xyz,0),normal,float3(along.xy,0),float2(0,0),pixel);
+  float held=min(c.a,min(cover.x,cover.y));result.a.a*=held;result.b.a*=held;result.c.a*=held;result.d.a*=held;
   return result;
  })";
   ID3DBlob* reason=nullptr;

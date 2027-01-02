@@ -426,6 +426,8 @@ static void build(Chunk& c){
  static std::vector<Sole> soles;soles.clear();static std::vector<Stroke> treads;treads.clear();
  const bool more9=!rxNow&&!skinTest&&c.lv<TrackMap::ring;static std::vector<float> deep9,down9s,press9,lift9;if(more9){deep9.assign(w*w,0.f);down9s.assign(w*w,0.f);press9.assign(w*w,0.f);lift9.assign(w*w,0.f);}      // how deep it lay before the marks, how far they have lowered it, and the marks as the map on the card shows them here: the shader adds what is newer
  // The bed without anything live on it. Kept for a few seconds where wheels and feet are at work: they change it many times a second.
+ // Far roofs keep the snow their models have. This sheet ends up to some metres before their edges: from across the street a white shape lay on every flat roof.
+ if(c.lv>=5&&!rxNow&&!skinTest&&T_roofs>.5f)for(int j=0;j<w;j++)for(int i=0;i<w;i++){const int k=i+j*w;if(S.f[k]>0&&Roofs::at(x0+(i-M)*step,y0+(j-M)*step,S.z[k])>=0)S.f[k]=0;}
  const bool borders=!S.runout.empty()||(!S.border.empty()&&Land::softRoadBorders);
  Bedding* kept=slot(beddings,c.serial,false);const bool same=kept&&(!borders||!S.protectedRoad.empty())&&int(kept->bed.size())==w*w&&fabsf(kept->depth-depth)<.002f&&kept->roofs==T_roofs&&fabsf(c.drift-climate.eroded)<.0012f&&fabsf(c.rate-climate.rate)<.0001f&&fabsf(c.open-climate.open)<.03f&&c.glaze==climate.glaze;
  if(same){bedHits++;for(int k=0;k<w*w;k++){bed[k]=lift(kept->bed[k]);H[k]=bed[k].h;press[k]=bed[k].packed;}}
@@ -1299,6 +1301,25 @@ static void raster(IDirect3DDevice9* d,IDirect3DVertexShader9* back,void (*shelv
  if(seen){held=seen;heldSeq=seen->seq;heldFor=0;}else if(held&&held->seq==heldSeq&&++heldFor<5){seen=held;if(SnowMarks::on())SnowMarks::put("U cars late");}
  // The four nearest to the eye count where there are more: in the order of the game's own list they changed places from frame to frame.
  static int order[128];static float away[128];const int cars9=seen?std::min(seen->n,128):0;for(int i=0;i<cars9;i++){order[i]=i;away[i]=sq(seen->row[i].p[0]-f.cam.x)+sq(seen->row[i].p[1]-f.cam.y);}std::sort(order,order+cars9,[](int a,int b){return away[a]<away[b];});
+ // The snow compositor used the same four-metre rectangle for every vehicle.
+ // Copy each rig once per frame. Marking a parked bike does not require wheel motion.
+ struct Footprint{float half,wide,shift;};
+ auto footprint=[](const Rolling::Rig& g)->Footprint{
+  if(!(g.fx<.30f && g.rx<.30f))return {2.f,.78f,0.f};
+  const float span=g.fy-g.ry;
+  if(!(span>.65f && span<3.f && fabsf(g.fy)<2.4f && fabsf(g.ry)<2.4f))return {.74f,.09f,0.f};
+  // GroundShade adds a soft .30 m falloff. Keep the core narrow enough to
+  // attenuate the occlusion under an open frame and end it at the two axles.
+  return {span*.5f,std::max(.065f,std::min(.14f,.60f*g.w)),.5f*(g.fy+g.ry)};
+ };
+ Footprint contactBox[128];
+ if(cars9){
+  std::lock_guard<std::mutex> lock(Rolling::gate);
+  for(int k=0;k<cars9;k++){
+   const auto it=Rolling::rigs.find(seen->row[k].handle);
+   contactBox[k]=it==Rolling::rigs.end()?Footprint{2.f,.78f,0.f}:footprint(it->second);
+  }
+ }
  bool plain=true;float share9=1;const bool straight=fast(32)&&DIP_og&&SetVSCF_og;
  // Which shader a piece needs: how near it begins, and whether any lamp counts (GroundShade.h, LEAN). One second after the start all of them have been drawn once, a pixel each: the driver finishes a shader at its first use.
  const int how=GroundShade::old9?0:int(T_gshade);const bool day=how&2&&f.night==0;IDirect3DPixelShader9* bound=GroundShade::psh;int by[4]={};
@@ -1319,7 +1340,9 @@ static void raster(IDirect3DDevice9* d,IDirect3DVertexShader9* back,void (*shelv
   int got=0;float box[8][4];
   if(seen&&c->lv<6)for(int i9=0;i9<cars9&&got<4;i9++){const CarRow& q=seen->row[order[i9]];const float dx=std::max(0.f,fabsf(q.p[0]-c->o.x-.5f*s)-.5f*s),dy=std::max(0.f,fabsf(q.p[1]-c->o.y-.5f*s)-.5f*s);
    if(dx*dx+dy*dy>10||q.z[2]<.5f||q.p[2]<c->liveBottom-1||q.p[2]>c->liveTop+2.5f)continue;
-   box[got][0]=q.p[0];box[got][1]=q.p[1];box[got][2]=q.p[2];box[got][3]=2.0f;box[4+got][0]=q.y[0];box[4+got][1]=q.y[1];box[4+got][2]=.78f;box[4+got][3]=0;got++;}
+   const Footprint &fp=contactBox[order[i9]];
+   box[got][0]=q.p[0]+q.y[0]*fp.shift;box[got][1]=q.p[1]+q.y[1]*fp.shift;box[got][2]=q.p[2]+q.y[2]*fp.shift;box[got][3]=fp.half;
+   box[4+got][0]=q.y[0];box[4+got][1]=q.y[1];box[4+got][2]=fp.wide;box[4+got][3]=0;got++;}
   if(got||!plain){for(int i=got;i<4;i++){memset(box[i],0,16);memset(box[4+i],0,16);box[i][2]=-9e3f;}d->SetPixelShaderConstantF(10,box[0],8);plain=!got;}
   const float dd=near_(c);const int zone=dd>93*93?3:dd>60*60?2:dd>22*22?1:0;if((test==3&&zone)||(test==4&&!zone))continue;by[zone]++;
   if(auto want=shader9(zone,got>0);want!=bound)d->SetPixelShader(bound=want);

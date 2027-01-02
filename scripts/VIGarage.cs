@@ -32,7 +32,7 @@ public class VIGarage : Script
         public string id, name, area; public int price, slots; public float depth; public bool owned; public Blip blip;
         public bool aside; public readonly List<GDoor> doors = new List<GDoor>(); public Vector3 c, outward, lateral; public float halfW; public DateTime wantUntil;
     }
-    class Car { public string tread="",diameter="",profile="",section="",offset=""; public bool custom; public string rims="",rimpaint="",tint=""; public int[] original; public int hp=1000,tyres,doors,windows,extras=-1,used; public float eng=1000f,tankHp=1000f,dirt=-1f,fuel=-1f; public bool gone,sunk,plain,held; public Vehicle blipOn; public float sx,sy,sz; public Car Copy(){return (Car)MemberwiseClone();} public int id, model, c1, c2, c3, c4, state;      // (state 4: sold at a Pay 'n' Spray, gone next tick)
+    class Car { public string tread="",diameter="",profile="",section="",offset=""; public bool custom; public string rims="",rimpaint="",tint=""; public int[] original; public int hp=1000,tyres,doors,windows,extras=-1,used; public float eng=1000f,tankHp=1000f,dirt=-1f,fuel=-1f; public bool gone,sunk,plain,held; public bool waitRoad,hadRoad; public int roadStart,roadSince; public Vehicle blipOn; public float sx,sy,sz; public Car Copy(){return (Car)MemberwiseClone();} public int id, model, c1, c2, c3, c4, state;      // (state 4: sold at a Pay 'n' Spray, gone next tick)
      public string garage = "", nick = ""; public float x, y, z, h; public bool hasPos; public Vehicle veh; public Blip blip; }      // state 0 stored, 1 out, 2 impounded, 3 destroyed
     readonly List<Gar> gars = new List<Gar>();
     readonly List<Car> cars = new List<Car>();
@@ -1167,7 +1167,7 @@ public class VIGarage : Script
     }
     static bool SpotFree(Vector3 p, float r)
     {
-        try { foreach (Vehicle v in World.GetVehicles(p, r)) if (v != null && v.Exists()) return false; } catch { }
+        try { foreach (Vehicle v in World.GetVehicles(p, r)) if (v != null && v.Exists()) return false; } catch { return false; }
         return true;
     }
     static bool RoadSpot(Vector3 from, float least, out Vector3 at, out float head) { return RoadSpot(from, least, out at, out head, 9f); }
@@ -1412,9 +1412,32 @@ public class VIGarage : Script
     {   // is the street under this point loaded (GTA IV answers 0 while it is not)
         try { GTA.Native.Pointer z = typeof(float); Function.Call("GET_GROUND_Z_FOR_3D_COORD", at.X, at.Y, at.Z + 1.5f, z); float f = z; return f != 0f && at.Z - f < 5f; } catch { return true; }
     }
+    // A car created before its collision arrives can remain immobile after
+    // release. Keep the saved location and blip, and wait before spawning.
+    static bool StreetReady(Car c, int now, bool ground)
+    {
+        if(!c.waitRoad) { c.waitRoad=true; c.roadStart=now; c.hadRoad=false; }
+        if(!ground) c.hadRoad=false;
+        else if(!c.hadRoad) { c.hadRoad=true; c.roadSince=now; }
+        // Some saved heights never resolve (the sea-level sentinel is zero).
+        // Bound this wait, then retain the original streamed-placement fallback.
+        return (c.hadRoad && unchecked((uint)(now-c.roadSince))>=180u)
+            || unchecked((uint)(now-c.roadStart))>=4000u;
+    }
     void Hold(Car c, Vehicle v, Vector3 at)
     {   // (1.5, Snow1420) a car made before its street was loaded fell through it, and the game set it down somewhere else: it hangs still until the street is there
         c.held = !Ground(at); if (c.held) try { v.FreezePosition = true; } catch { }
+    }
+    bool ReadyToKeep(Car c, Vehicle cur)
+    {
+        // A frozen car may never touch all four wheels. Release our own
+        // streaming hold first. Only later can we save the new position.
+        bool driven=cur==c.veh;
+        if(driven && !c.held){
+            try{if(!Function.Call<bool>("IS_VEHICLE_ON_ALL_WHEELS",c.veh))return false;}
+            catch{return false;}
+        }
+        return Standing(c,driven);
     }
     bool Standing(Car c, bool driven)
     {   // true = it stands on something, its place may be kept
@@ -1422,7 +1445,9 @@ public class VIGarage : Script
         if (c.held)
         {
             if (!driven && !Ground(new Vector3(c.x, c.y, c.z))) return false;
-            c.held = false; try { c.veh.FreezePosition = false; if (!driven) c.veh.PlaceOnGroundProperly(); } catch { }
+            try { c.veh.FreezePosition=false; } catch { return false; }
+            c.held=false;
+            if(!driven)try{c.veh.PlaceOnGroundProperly();}catch{}
             return false;
         }
         if (driven || Ground(p)) return true;
@@ -1496,9 +1521,17 @@ public class VIGarage : Script
             if (wantBlip && c.blip == null) { try { c.blip = alive ? c.veh.AttachBlip() : Blip.AddBlip(new Vector3(c.x, c.y, c.z)); c.blip.Color = BlipColor.Green; c.blip.Name = Display(c); c.blipOn = alive ? c.veh : null; } catch { } }
             if (c.state == 1 && c != delCar)
             {   // out: it stays where you left it - removed while you are far, made again there when you come back
-                if (alive) { bool ok = true; try { ok = cur != c.veh || Function.Call<bool>("IS_VEHICLE_ON_ALL_WHEELS", c.veh); } catch { } if (ok && Standing(c, cur == c.veh)) Keep(c, c.veh); }
+                if (alive && ReadyToKeep(c,cur)) Keep(c,c.veh);
                 if (alive && cur != c.veh && p.DistanceTo(c.veh.Position) > 250f) { try { c.veh.Delete(); } catch { } c.veh = null; Save(); }
-                else if (!alive && c.veh == null && !c.gone && calm && c.hasPos && p.DistanceTo(new Vector3(c.x, c.y, c.z)) < 150f) { c.veh = Make(c, g); if (c.veh != null) Log("there again: " + ModelName(c.model) + " (car " + c.id + ") at " + (int)c.x + " " + (int)c.y); }
+                else if (!alive && c.veh == null && !c.gone && calm && c.hasPos && p.DistanceTo(new Vector3(c.x,c.y,c.z))<150f)
+                {
+                    if(StreetReady(c, Environment.TickCount, Ground(new Vector3(c.x,c.y,c.z)))) {
+                        c.waitRoad=false;
+                        c.veh=Make(c,g);
+                        if(c.veh!=null)Log("there again: "+ModelName(c.model)+" (car "+c.id+") at "+(int)c.x+" "+(int)c.y+(c.held?" waiting for road":" on road"));
+                    }
+                }
+                else c.waitRoad=false;
             }
         }
     }
@@ -1531,7 +1564,14 @@ public class VIGarage : Script
         }
         if (!HaveModel(c.model)) { if (!c.plain) { c.plain = true; Log("no such car in this game: " + c.model + " (car " + c.id + ") waits in his list"); } return null; }
         Vehicle twin = Same(c, at); if (twin != null) { Log("already there: " + ModelName(c.model) + " (car " + c.id + ")"); try { Function.Call("SET_CAR_AS_MISSION_CAR", twin); } catch { } return twin; }
-        if (c.state == 1 && !SpotFree(at, 2.6f)) { Vector3 q; float qh; if (RoadSpot(at, 0f, out q, out qh)) { Log("place taken: " + ModelName(c.model) + " goes " + (int)q.DistanceTo(at) + " m on, to the road"); at = q; head = qh; } }
+        if (c.state == 1 && !SpotFree(at, 2.6f)) {
+            // A busy block may have no free shoulder. Leave the registration
+            // and location untouched and retry through the street loading gate.
+            Vector3 q; float qh;
+            if (!RoadSpot(at, 0f, out q, out qh)) return null;
+            Log("place taken: " + ModelName(c.model) + " goes " + (int)q.DistanceTo(at) + " m on, to the road");
+            at = q; head = qh;
+        }
         Model m = new Model(c.model); LoadModel(c.model);
         Vehicle v = World.CreateVehicle(m, at);
         if (v == null || !v.Exists()) { Log("make failed " + c.model); return null; }

@@ -29,7 +29,10 @@ static void files(){
     const Rule& r=rules[of[s.k()]];const UINT pick=r.by?(s.flags&8?1u:0u):UINT(s.seed*2654435761u>>16&0xffff)*r.n>>16;
     if(cells.empty()||cells.back().id!=int(c))cells.push_back({int(c),UINT(stands.size()),0});cells.back().count++;stands.push_back({s.x,s.y,s.z,s.yaw,s.pitch,s.s*s.sx,id,BYTE(r.of[std::min(pick,r.n-1)]),s.pal,s.flags,s.seed});}
    at+=n;}
-  fclose(q);}
+  fclose(q);
+  // Keep the regular decorations visible on an incomplete placement read.
+  if(at!=Decor::spotN){stands.clear();cells.clear();Log("figures: incomplete placements");return;}
+ }else{Log("figures: placements unavailable");return;}
  stands.shrink_to_fit();cells.shrink_to_fit();
  for(int k=0;k<Decor::KINDS;k++)Decor::mine[k]=of[k]>=0;ready=true;Log("figures: %u kinds of them at %u places, %u points, %u sheets",h[1],UINT(stands.size()),vertN,sheets);
 }
@@ -47,15 +50,26 @@ static P lampOf(const Stand& s,const Figure& a){P x,y,z;basis(s,x,y,z);const boo
 static void lost();
 // ---------------------------------------------------------------- FusionFix
 struct Inst{float a[4],b[4],c[4],d[4];};
-static IDirect3DTexture9* pic[4][3]={};static IDirect3DVertexBuffer9 *vb=nullptr,*ivb=nullptr;static IDirect3DIndexBuffer9* ib=nullptr;static IDirect3DVertexDeclaration9* decl=nullptr;static IDirect3DVertexShader9* vsh=nullptr;static IDirect3DPixelShader9 *psh=nullptr,*psc=nullptr;static UINT room=0,cursor=0;static int failed=0;
-static void lost(){for(auto& p:pic)for(auto& t:p)if(t){t->Release();t=nullptr;}for(auto b:{&vb,&ivb})if(*b){(*b)->Release();*b=nullptr;}if(ib){ib->Release();ib=nullptr;}room=cursor=0;failed=0;}
+static IDirect3DTexture9* pic[4][3]={};static IDirect3DVertexBuffer9 *vb=nullptr,*ivb=nullptr;static IDirect3DIndexBuffer9* ib=nullptr;static IDirect3DVertexDeclaration9* decl=nullptr;static IDirect3DVertexShader9* vsh=nullptr;static IDirect3DPixelShader9 *psh=nullptr,*psc=nullptr;static UINT room=0,cursor=0;
+// Retry transient texture, buffer and mesh failures after 1, 2, and 4 seconds.
+// Each renderer generation has its own attempt budget.
+struct Retry {
+ int generation=0,attempts=0;DWORD due=0;
+ bool take(int current,DWORD now){
+  if(current!=generation){generation=current;attempts=0;}
+  if(attempts>=4||(attempts&&LONG(now-due)<0))return false;
+  due=now+(1000u<<attempts);++attempts;return true;
+ }
+};
+static Retry buffers,materials;
+static void lost(){for(auto& p:pic)for(auto& t:p)if(t){t->Release();t=nullptr;}for(auto b:{&vb,&ivb})if(*b){(*b)->Release();*b=nullptr;}if(ib){ib->Release();ib=nullptr;}room=cursor=0;buffers=Retry{};}
 static bool stock(IDirect3DDevice9* d){           // from the file straight on to the card, again after a device reset
- if(vb&&ib&&pic[0][0])return true;if(failed>2)return false;failed++;
+ if(vb&&ib&&pic[0][0])return true;if(!buffers.take(life,GetTickCount()))return false;
  static const char* part[3]={"a","n","m"};char name[16];for(UINT k=0;k<sheets;k++)for(int i=0;i<3;i++)if(!pic[k][i]){sprintf_s(name,"fig%u_%s.dds",k,part[i]);pic[k][i]=readDDS(d,name,true);if(!pic[k][i]){Log("figures: %s missing",name);return false;}}
  FILE* fp=open("figures.bin");void* to=nullptr;const UINT vs_=vertN*sizeof(Vert),is_=faceN*2;bool ok=fp&&SUCCEEDED(Raw::of(d)->CreateVertexBuffer(vs_,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb,nullptr))&&SUCCEEDED(Raw::of(d)->CreateIndexBuffer(is_,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr));
- auto pour=[&](long at,UINT n,void* o){BYTE b[16384];fseek(fp,at,SEEK_SET);for(UINT i=0;i<n;){const UINT k=std::min(16384u,n-i);if(fread(b,1,k,fp)!=k)return false;memcpy((BYTE*)o+i,b,k);i+=k;}return true;};
+ auto pour=[&](long at,UINT n,void* o){BYTE b[16384];if(fseek(fp,at,SEEK_SET))return false;for(UINT i=0;i<n;){const UINT k=std::min(16384u,n-i);if(fread(b,1,k,fp)!=k)return false;memcpy((BYTE*)o+i,b,k);i+=k;}return true;};
  if(ok&&SUCCEEDED(vb->Lock(0,vs_,&to,0))){ok=pour(vertAt,vs_,to);vb->Unlock();if(ok&&SUCCEEDED(ib->Lock(0,is_,&to,0))){ok=pour(faceAt,is_,to);ib->Unlock();}else ok=false;}else ok=false;
- if(fp)fclose(fp);if(!ok){const int n=failed;lost();failed=n;}Log("figures: on the card %d (%u KB)",ok,(vs_+is_)/1024);return ok;
+ if(fp)fclose(fp);if(!ok){const Retry left=buffers;lost();buffers=left;}Log("figures: on the card %d (%u KB)",ok,(vs_+is_)/1024);return ok;
 }
 static bool program(IDirect3DDevice9* d){
  static int tried=0;if(vsh&&psh&&psc&&decl)return stock(d);if(tried==life)return false;tried=life;
@@ -155,25 +169,29 @@ static void raster(IDirect3DDevice9* d,bool sampled){
 }
 // ---------------------------------------------------------------- RTX Remix
 static remixapi_MaterialHandle skin[4]={},white=nullptr;struct Five{remixapi_MeshHandle h[5];remixapi_MeshHandle& operator[](int i){return h[i];}};static std::vector<Five> mesh;static std::vector<BYTE> built;
+struct Attempts{Retry part[5];};
+static std::vector<Attempts> buildTries;
 static bool skins(){
- if(white&&skin[0])return true;static int tried=0;if(tried==life)return false;tried=life;
+ if(white&&skin[0]&&mesh.size()==all.size())return true;if(!materials.take(life,GetTickCount()))return false;
  static wchar_t file[5][5][MAX_PATH*2];static const wchar_t* part[5]={L"a",L"n",L"r",L"m",L"e"};
  for(UINT k=0;k<=sheets&&k<5;k++){
-  const bool snow=k==sheets;for(int i=0;i<5;i++){wchar_t n[64];if(snow)swprintf_s(n,L"VIWinter\\ground_%s.dds",part[i]);else swprintf_s(n,L"VIWinter\\fig%u_x%s.dds",k,part[i]);SnowStuff::file(file[k][i],n);}
+  const bool snow=k==sheets;if(snow?white:skin[k])continue;for(int i=0;i<5;i++){wchar_t n[64];if(snow)swprintf_s(n,L"VIWinter\\ground_%s.dds",part[i]);else swprintf_s(n,L"VIWinter\\fig%u_x%s.dds",k,part[i]);SnowStuff::file(file[k][i],n);}
   remixapi_MaterialInfoOpaqueEXT op={};op.sType=REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_EXT;op.roughnessTexture=file[k][2];op.metallicTexture=snow?L"":file[k][3];op.heightTexture=L"";op.albedoConstant={1,1,1};op.opacityConstant=1;op.roughnessConstant=.6f;
   op.alphaTestType=7;op.dlssControlMaskIntensity=op.dlssControlMaskToneStrength=op.dlssControlMaskStructuralStrength=1;
   remixapi_MaterialInfo mi={};mi.sType=REMIXAPI_STRUCT_TYPE_MATERIAL_INFO;mi.pNext=&op;mi.hash=0x4956364649470000ull+k;mi.albedoTexture=file[k][0];mi.normalTexture=file[k][1];mi.tangentTexture=L"";mi.emissiveTexture=snow?L"":file[k][4];mi.emissiveIntensity=snow?0.f:3.2f;mi.emissiveColorConstant={1,1,1};mi.filterMode=1;mi.wrapModeU=mi.wrapModeV=snow?1:0;
-  if(g_rx->CreateMaterial(&mi,snow?&white:&skin[k])!=REMIXAPI_ERROR_CODE_SUCCESS){Log("figures: material %u refused",k);return false;}
+  remixapi_MaterialHandle result=nullptr;
+  if(g_rx->CreateMaterial(&mi,&result)!=REMIXAPI_ERROR_CODE_SUCCESS||!result){Log("figures: material %u refused",k);return false;}
+  (snow?white:skin[k])=result;
  }
- mesh.assign(all.size(),Five{});built.assign(all.size(),0);Log("figures: Remix materials ready");return true;
+ mesh.assign(all.size(),Five{});built.assign(all.size(),0);buildTries.assign(all.size(),Attempts{});Log("figures: Remix materials ready");return true;
 }
 static bool shape(UINT fig,int part){             // one mesh of one figure, made when it is first wanted and kept by the runtime
- const Figure& a=all[fig];const Part& t=part<3?a.level[part]:a.snow[part-3];built[fig]|=1<<part;if(!t.ni)return false;FILE* fp=open("figures.bin");if(!fp)return false;
+ const Figure& a=all[fig];const Part& t=part<3?a.level[part]:a.snow[part-3];if(!t.ni){built[fig]|=1<<part;return false;}FILE* fp=open("figures.bin");if(!fp)return false;
  std::vector<Vert> v(t.nv);std::vector<WORD> i(t.ni);bool ok=!fseek(fp,vertAt+long(t.v*sizeof(Vert)),SEEK_SET)&&fread(v.data(),sizeof(Vert),t.nv,fp)==t.nv&&!fseek(fp,faceAt+long(t.i*2),SEEK_SET)&&fread(i.data(),2,t.ni,fp)==t.ni;fclose(fp);if(!ok)return false;
  std::vector<remixapi_HardcodedVertex> w(t.nv);std::vector<uint32_t> n(t.ni);for(UINT k=0;k<t.ni;k++){if(i[k]>=t.nv)return false;n[k]=i[k];}
  for(UINT k=0;k<t.nv;k++){auto& o=w[k];o={};for(int j=0;j<3;j++){o.position[j]=a.mid[j]+a.half[j]*v[k].p[j]/32767.f;o.normal[j]=(v[k].n[j]-128)/127.f;}if(part<3){o.texcoord[0]=v[k].uv[0]/65534.f+.5f;o.texcoord[1]=v[k].uv[1]/65534.f+.5f;}else{o.texcoord[0]=o.position[0]*1.3f+o.position[2]*.4f;o.texcoord[1]=o.position[1]*1.3f+o.position[2]*.4f;}o.color=0xffffffff;}
  remixapi_MeshInfoSurfaceTriangles q={};q.vertices_values=w.data();q.vertices_count=w.size();q.indices_values=n.data();q.indices_count=n.size();q.material=part<3?skin[a.sheet]:white;
- remixapi_MeshInfo me={};me.sType=REMIXAPI_STRUCT_TYPE_MESH_INFO;me.hash=0x4956364649474d00ull+fig*8+part;me.surfaces_count=1;me.surfaces_values=&q;if(g_rx->CreateMesh(&me,&mesh[fig][part])!=REMIXAPI_ERROR_CODE_SUCCESS){mesh[fig][part]=nullptr;return false;}return true;
+ remixapi_MeshInfo me={};me.sType=REMIXAPI_STRUCT_TYPE_MESH_INFO;me.hash=0x4956364649474d00ull+fig*8+part;me.surfaces_count=1;me.surfaces_values=&q;if(g_rx->CreateMesh(&me,&mesh[fig][part])!=REMIXAPI_ERROR_CODE_SUCCESS){mesh[fig][part]=nullptr;return false;}return mesh[fig][part]!=nullptr;
 }
 static void shine(){         // a small lamp for each that is lit, the nearest eight
  if(!g_rx->CreateLight||!g_rx->DrawLightInstance||!g_rx->DestroyLight)return;struct L{UINT id;remixapi_LightHandle h;int seen;};static std::vector<L> pool;static int turn=0;turn++;static bool dark=false;dark=f.night>(dark?.08f:.14f);
@@ -182,11 +200,17 @@ static void shine(){         // a small lamp for each that is lit, the nearest e
   hit->seen=turn;g_rx->DrawLightInstance(hit->h);}}
  for(size_t i=0;i<pool.size();)if(turn-pool[i].seen>30){g_rx->DestroyLight(pool[i].h);pool[i]=pool.back();pool.pop_back();}else i++;
 }
+static void makeOne(UINT fig,int part,int& makes){
+ if(makes||mesh[fig][part]||(built[fig]>>part&1))return;
+ if(!buildTries[fig].part[part].take(life,GetTickCount()))return;
+ ++makes;
+ if(shape(fig,part))built[fig]|=1<<part;
+}
 static void trace(){
  if(!ready||f.decor<=0||T_fig<.5f)return;const double t0=nowMs();frames++;static P at={1e9f,0,0};static int step=0;static UINT rev=0;if(Knock::figureMotion||rev!=Knock::epoch||(at-f.cam).len()>1.5f||++step>90){rev=Knock::epoch;at=f.cam;step=0;gather(130);std::sort(near_.begin(),near_.end(),[](const Near& a,const Near& b){return a.d<b.d;});}
  if(near_.empty()||!skins()){spent+=nowMs()-t0;return;}int makes=0;const bool snow=deep()>.35f;const float dark=ceilf(f.night*16)/16;
  for(auto& e:near_){const Stand& s=*e.s;const Figure& a=all[s.fig];const P v=P{s.x,s.y,s.z}-f.cam;if(e.d>24&&v.dot(f.dir)<-4)continue;int l=e.d<18?0:e.d<48?1:2;P x,y,z;basis(s,x,y,z);
-  for(int k=0;k<2;k++){int p=k?(e.d<24?3:4):l;if(k&&(!snow||e.d>60||!a.snow[0].ni))continue;if(!mesh[s.fig][p]&&!(built[s.fig]>>p&1)&&!makes){shape(s.fig,p);makes++;}
+  for(int k=0;k<2;k++){int p=k?(e.d<24?3:4):l;if(k&&(!snow||e.d>60||!a.snow[0].ni))continue;makeOne(s.fig,p,makes);
    if(!mesh[s.fig][p]){p=-1;for(int j=k?3:0;j<(k?5:3);j++)if(mesh[s.fig][j])p=j;if(p<0)continue;}
    remixapi_InstanceInfoBlendEXT bl={};bl.sType=REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_BLEND_EXT;bl.alphaTestCompareOp=7;bl.srcColorBlendFactor=1;bl.srcAlphaBlendFactor=1;bl.textureColorOperation=bl.textureAlphaOperation=3;bl.textureColorArg1Source=bl.textureAlphaArg1Source=1;bl.textureColorArg2Source=bl.textureAlphaArg2Source=2;bl.writeMask=15;
    remixapi_InstanceInfoD3DOverridesEXT ov={};if(!k){ov.sType=REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_D3D_OVERRIDES_EXT;ov.modifierFlags=1;ov.emissiveScale=dead(s)?0.f:(.045f+.955f*dark)*std::min(1.f,f.decor);bl.pNext=&ov;}

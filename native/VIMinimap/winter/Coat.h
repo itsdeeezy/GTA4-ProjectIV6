@@ -616,7 +616,7 @@ static IDirect3DVertexShader9* vsh=nullptr;static IDirect3DPixelShader9 *psh=nul
 static bool program(IDirect3DDevice9* d){
  // Compiling takes a quarter of a second: beside the game. 0 not begun, 1 at it, 2 compiled, 3 ready, 4 failed.
  static std::atomic<int> phase{0};static ID3DBlob* codes[5]={};if(phase==3)return true;static int lost=0;if(phase==4){if(!lost)lost=life;if(lost!=life){lost=0;phase=0;}}if(phase==1||phase==4)return false;
- if(phase==2){bool ok=true;for(int i=0;i<5;i++){auto q=(const DWORD*)codes[i]->GetBufferPointer();ok&=SUCCEEDED(i?d->CreatePixelShader(q,i==4?&soiled:i==3?&flank:i==2?&body:&psh):d->CreateVertexShader(q,&vsh));codes[i]->Release();codes[i]=nullptr;}
+ if(phase==2){bool ok=true;for(int i=0;i<5;i++){auto q=(const DWORD*)codes[i]->GetBufferPointer();ok&=SUCCEEDED(i==4?d->CreatePixelShader(q,&soiled):i?Brew::snow(d,q,codes[i]->GetBufferSize(),i==3?&flank:i==2?&body:&psh):d->CreateVertexShader(q,&vsh));codes[i]->Release();codes[i]=nullptr;}
   grain=readDDS(d,"clump_ff.dds");if(!fine)fine=readDDS(d,"grit.dds");drive=readDDS(d,"drive.dds");drift=readDDS(d,"drift.dds");Log("car snow shader ready %d grain %p",ok,grain);phase=ok?3:4;return ok;}
  phase=1;static auto compile=[]()->bool{
  HMODULE lib=LoadLibraryA("d3dcompiler_47.dll");auto cc=lib?Brew::with(lib):nullptr;if(!cc)return false;
@@ -638,7 +638,11 @@ static bool program(IDirect3DDevice9* d){
  static const std::string whole=std::string(Lamps::read)+Sun::read+R"(
  sampler2D grain:register(s0);sampler2D city:register(s1);sampler2D grit:register(s2);
  float4 eye:register(c0);float4 style:register(c1);float4 X:register(c4);float4 Y:register(c5);float4 Z:register(c6);float4 shine:register(c7);float4 soil:register(c2);
- float4 main(float4 c:COLOR0,float2 uv:TEXCOORD0,float3 world:TEXCOORD1,float3 n:TEXCOORD2,float3 lp:TEXCOORD3,float3 ln:TEXCOORD4,float2 pixel:VPOS):COLOR0{
+ // What lies here now, for the rays of the 64-bit renderer (COLOR1 to 3: own colour, direction, shine; kept only where it asks for them). Without it they took the snow for the asphalt below it.
+ struct So{float4 a:COLOR0,b:COLOR1,c:COLOR2,d:COLOR3;};
+ static float3 gbN=float3(0,0,1);static float gbA=.95,gbK=1,gbW=0;
+ So snowSo(float4 o){So q;float k=o.a*gbK;q.a=o;q.b=float4(float3(.935,.945,.957)*clamp(gbA,.25,1)*(1-.55*gbW),k);q.c=float4(gbN*.5+.5,k);q.d=float4(.02+.6*gbW,.10+.6*gbW,.502,k);return q;}
+ float4 snowShade(float4 c,float2 uv,float3 world,float3 n,float3 lp,float3 ln,float2 pixel){
   float4 ink=c;
 #if defined(BODY) && !defined(FLANK) && !defined(GRIME)
   // One coat gives way to the next grain by grain, seen from above. The new one lies there whole, so there is never a hole in it.
@@ -686,17 +690,17 @@ static bool program(IDirect3DDevice9* d){
   bend*=rough;relief*=rough*.6;over*=rough*.7;
 #endif
   n=normalize(normalize(n)+bend);
-  float3 L=normalize(float3(-.34,.46,.82));
+  float3 L=snowSun.xyz;const float3 keyed=snowSun.w*snowSunC.rgb*snowOn(normalize(v)),skied=snowSunC.w*snowSkyC.rgb;
   // Light runs round the tufts inside the snow: the lit side bleeds into the shade, the shade is blue.
   float sky=.5+.5*n.z,sun=saturate((dot(n,L)+.22)/1.22);
 #ifdef BODY
   sun*=1-.24*saturate(over*2.6)*near*w3.z*.3;
 #endif
   // Neutral daylight: sky fill plus a soft key. Shade turns slightly blue, never green.
-  float3 day=lerp(float3(.40,.44,.51),float3(.56,.59,.635),sky)+sun*float3(.42,.405,.375);
+  float3 day=lerp(float3(.40,.44,.51),float3(.56,.59,.635),sky)*skied+sun*float3(.42,.405,.375)*keyed;
 #ifdef BODY
   // The thick body is read by its shape: bright where it faces the sky, clearly darker and bluer down its sides and under the lip.
-  float up=n.z*.5+.5;day=lerp(lerp(float3(.330,.358,.405),float3(.485,.505,.540),soil.w),float3(.560,.583,.618),up*up*(3-2*up))+saturate((dot(n,L)+.15)/1.15)*(1-.24*saturate(over*2.6)*near*w3.z)*float3(.335,.325,.300);
+  float up=n.z*.5+.5;day=lerp(lerp(float3(.330,.358,.405),float3(.485,.505,.540),soil.w),float3(.560,.583,.618),up*up*(3-2*up))*skied+saturate((dot(n,L)+.15)/1.15)*(1-.24*saturate(over*2.6)*near*w3.z)*float3(.335,.325,.300)*keyed;
 #endif
 #if defined(BODY) && !defined(FLANK) && !defined(GRIME)
   day=lerp(day,max(day,float3(.670,.685,.710)+.09*up),soil.w);      // a piece in the air has the white street below it: light from all sides, not a grey stone (Snow1445 d_100_side)
@@ -705,7 +709,7 @@ static bool program(IDirect3DDevice9* d){
 #if defined(BODY) && !defined(FLANK) && !defined(GRIME)
   dark*=1+.45*soil.w*(1-up);
 #endif
-  float4 shone=sunlit(world,n);day*=shone.rgb*(1+sunShade.w);dark*=shone.rgb;
+  float4 shone=sunlit(world,n);day=snowTop(day*shone.rgb*(1+sunShade.w));dark*=shone.rgb;
 #if defined(BODY) && !defined(FLANK) && !defined(GRIME)
   // Snow lets light through at its rim: without it the low wall round a hole was a black line, as if cut out with scissors (Snow1445 n_100_behind).
   dark=max(dark,float3(.150,.165,.190));float4 lamp=snowLamp(world,normalize(n+float3(0,0,.75*saturate(1.1-n.z))),shine.x,night);
@@ -742,6 +746,7 @@ static bool program(IDirect3DDevice9* d){
   c.rgb=lerp(lerp(float3(.690,.690,.684),float3(.400,.388,.370),max(smoothstep(.40,1.05,want),.85*smoothstep(.34,.60,under)))+drops*.045+drawn*.03,float3(.262,.246,.226)+(s2.a-.5)*.13+drops*.04,soak);
   float filmed=lerp(fill*.90,.97,soak);
 #endif
+  gbN=n;gbA=dot(c.rgb,float3(.3,.55,.15));
   float3 o=c.rgb*light*float3(1.094,1.084,1.065);
 #ifndef BODY
   // Continuous glints on the same filtered material as the snow. A
@@ -805,6 +810,8 @@ static bool program(IDirect3DDevice9* d){
 #else
   return float4(o,saturate(c.a/max(1.5*fwidth(c.a),.0005)));
 #endif
+ }
+ So main(float4 c:COLOR0,float2 uv:TEXCOORD0,float3 world:TEXCOORD1,float3 n:TEXCOORD2,float3 lp:TEXCOORD3,float3 ln:TEXCOORD4,float2 pixel:VPOS){return snowSo(snowShade(c,uv,world,n,lp,ln,pixel));
  })";const char* p=whole.c_str();
  const std::string onCar=std::string("#define BODY\n")+p,onSide="#define FLANK\n"+onCar,onRoad="#define GRIME\n"+onSide;
  for(int i=0;i<5;i++){

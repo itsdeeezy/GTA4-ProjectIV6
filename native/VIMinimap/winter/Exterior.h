@@ -592,6 +592,7 @@ static void render(IDirect3DDevice9* d3d,bool rx){
    // Grace band for a resident cell. Prefer it over an equally
    // distant newcomer until the camera moves several metres.
    bool kept=slot>=0&&tick-pool[slot].used==1;
+   if(v.z<-14.f&&dd>(kept?40.f*40.f:33.f*33.f))continue;      // a roof far below: its model has snow of its own, and a layer that ends at a section lay on it as a patch
    if(kept)dd=std::max(0.f,dd-12.f*sqrtf(dd)+36.f);
    if(dd>clip*clip||d< -16||fabsf(v.dot(right))>19+1.42f*std::max(d,0.f)||fabsf(v.dot(up))>17+.92f*std::max(d,0.f))continue;
    queue.push_back({dd,id});

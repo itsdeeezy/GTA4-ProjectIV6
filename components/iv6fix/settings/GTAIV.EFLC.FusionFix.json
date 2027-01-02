@@ -182,6 +182,18 @@
       "page": "graphics", "control": [ "cycler", "dropdown" ]
     },
     {
+      "id": "UPSCALING.Preset", "type": "choice", "default": 0,
+      "choices": [ { "value": 0, "label": "@preset.custom" }, { "value": 1, "label": "@preset.performance" }, { "value": 2, "label": "@preset.balanced" }, { "value": 3, "label": "@preset.high" }, { "value": 4, "label": "@preset.ultra" }, { "value": 5, "label": "@rays.path" } ],
+      "label": "@UPSCALING.Preset", "description": "@UPSCALING.Preset.description",
+      "page": "graphics", "control": [ "cycler", "dropdown" ]
+    },
+    {
+      "id": "UPSCALING.TextureFilter", "type": "choice", "default": 4,
+      "choices": [ { "value": 0, "label": "@MO_DEF" }, { "value": 1, "label": "2x" }, { "value": 2, "label": "4x" }, { "value": 3, "label": "8x" }, { "value": 4, "label": "16x" } ],
+      "label": "@UPSCALING.TextureFilter", "description": "@UPSCALING.TextureFilter.description",
+      "page": "graphics", "control": [ "cycler", "dropdown" ]
+    },
+    {
       "id": "UPSCALING.FSR", "type": "choice", "default": 0,
       "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "@fsr.native" }, { "value": 2, "label": "@fsr.quality" }, { "value": 3, "label": "@fsr.balanced" }, { "value": 4, "label": "@fsr.performance" } ],
       "label": "@UPSCALING.FSR", "description": "@UPSCALING.FSR.description",
@@ -189,7 +201,7 @@
     },
     {
       "id": "UPSCALING.FrameGeneration", "type": "choice", "default": 0,
-      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "2x" } ],
+      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "2x" }, { "value": 2, "label": "3x" }, { "value": 3, "label": "4x" } ],
       "label": "@UPSCALING.FrameGeneration", "description": "@UPSCALING.FrameGeneration.description",
       "page": "graphics", "control": [ "cycler", "dropdown" ]
     },
@@ -201,7 +213,7 @@
     },
     {
       "id": "UPSCALING.RayTracing", "type": "choice", "default": 0,
-      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "@rays.shadows" }, { "value": 2, "label": "@rays.full" } ],
+      "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "@rays.shadows" }, { "value": 2, "label": "@rays.full" }, { "value": 3, "label": "@rays.path" } ],
       "label": "@UPSCALING.RayTracing", "description": "@UPSCALING.RayTracing.description",
       "page": "graphics", "control": [ "cycler", "dropdown" ]
     },

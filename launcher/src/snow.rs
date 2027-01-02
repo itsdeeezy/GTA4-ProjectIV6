@@ -127,6 +127,8 @@ pub fn switch_off(mut data: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 const CFG: &str = "plugins/GTAIV.EFLC.FusionFix.cfg";
+/// IV6 Fix takes the file above over once and reads only its own from then on.
+const OWN_CFG: &str = "plugins/IV6Fix.cfg";
 const NO_EVENTS: &[u8] = b"[MISC]\r\nTimedEvents = 0\r\n";
 
 /// Takes the file away again if it still holds nothing but our one line.
@@ -140,8 +142,10 @@ pub fn forget_new_year(root: &std::path::Path) {
 /// FusionFix shows snow from 30 December to 2 January. Same switch as
 /// Timed events in its own menu. Other settings in the file stay as they are.
 pub fn no_new_year_snow(root: &std::path::Path) -> Result<()> {
-    crate::install::safe(root, CFG)?;
-    let path = root.join(CFG);
+    crate::install::safe(root, OWN_CFG)?;
+    let cfg = if root.join(OWN_CFG).try_exists()? { OWN_CFG } else { CFG };
+    crate::install::safe(root, cfg)?;
+    let path = root.join(cfg);
     let mut data = if path.try_exists()? {
         std::fs::read(&path)?
     } else {

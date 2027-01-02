@@ -3,6 +3,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 #include <cmath>
+#include <vector>
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -14,8 +15,10 @@ namespace sky_detail {
 #include "sky/NoiseWeather.inc"
 #include "sky/CloudsWeather.inc"
 #include "sky/ShadowWeather.inc"
+#include "sky/DomeWeather.inc"
 #include "sky/CompositeWeather.inc"
 #include "sky/NightWeather.inc"
+#include "sky/MistWeather.inc"
 struct Params {
  float prevVP[16];
  float eye[3],farZ,front[3],nearZ,rayX[3],nowSec,rayY[3],dtSec;
@@ -56,21 +59,22 @@ struct SkyInputs {
  float night=0,cover=.48f,rain=0,snow=0,fog=0,wind[2]={8,2},lightning=0,wetness=0,time=0;
  float cloudBase=1050,cloudHeight=1700,cloudType=.55f,moonDir[3]={};
  // Read a coherent copy of the shared page in the host. Pointer required only during record().
- float month=0,hour=0;
+ float month=0,hour=0,dull=0;
  float temperatureC=15.f,humidity=.56f;
  float moonSun[3]={};
  const unsigned char* lunarMap=nullptr;
  const unsigned char* skyMap=nullptr;
- float lower[2]={},upper[2]={},bolt[4]={};
+ float lower[2]={},upper[2]={},bolt[4]={};bool inside=false,traced=false;      // the light in the picture knows the shadow of the clouds already
  template<typename Page> void weather(const Page& page) noexcept {
   static_assert(sizeof(page.sky)==65536);
-  month=page.month;hour=page.hour;
+  month=page.month;hour=page.hour;dull=page.dull;
   skyMap=page.sky;temperatureC=page.temperature;humidity=page.humidity;
   for(int i=0;i<2;i++){lower[i]=page.wind[0][i];wind[i]=page.wind[1][i];upper[i]=page.wind[2][i];}
   for(int i=0;i<4;i++)bolt[i]=page.bolt[i];
   cloudBase=page.base;cover=page.cover;fog=page.fog;night=page.night;
   rain=std::clamp(page.rain/22.f,0.f,1.f);snow=std::clamp(page.snow/8.f,0.f,1.f);
-  lightning=std::clamp(bolt[2],0.f,1.f)*std::exp(-6.f*(std::max)(0.f,bolt[3]));
+  {const float t=(std::max)(0.f,bolt[3]);const auto stroke=[t](float at,float fall){return t<at?0.f:std::exp(-(t-at)/fall);};      // a stroke, and two more down the same path
+   lightning=std::clamp(bolt[2],0.f,1.f)*(std::min)(1.f,stroke(0,.045f)+.7f*stroke(.11f,.05f)+.45f*stroke(.26f,.11f));}
  }
 };
 class Sky {
@@ -79,9 +83,9 @@ class Sky {
  using Params=sky_detail::Params;
  Ptr<ID3D12Device5> dev;
  Ptr<ID3D12RootSignature> root;
- Ptr<ID3D12PipelineState> ps[8];
+ Ptr<ID3D12PipelineState> ps[10];
  Ptr<ID3D12DescriptorHeap> heap;
- Ptr<Tex> tex[11],upload;
+ Ptr<Tex> tex[14],upload;
  BYTE* mapped=nullptr;
  UINT stride=0,w=0,h=0,lw=0,lh=0,sh=0,index=0;
  FILE* log=nullptr;
@@ -116,7 +120,7 @@ public:
   if(dev||!device||W<32||H<32||W>16384||H>16384)return false;
   dev=device;log=logFile;w=W;h=H;cheap=lowCost;
   UINT scale=cheap?6u:4u;lw=(w+scale-1)/scale;lh=(h+scale-1)/scale;sh=cheap?128u:256u;
-  D3D12_DESCRIPTOR_RANGE ranges[2]={{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,12,0,0,0},{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,7,0,0,12}};
+  D3D12_DESCRIPTOR_RANGE ranges[2]={{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,14,0,0,0},{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,7,0,0,14}};
   D3D12_ROOT_PARAMETER p[2]={};p[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
   p[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;p[1].DescriptorTable={2,ranges};
   D3D12_STATIC_SAMPLER_DESC sam[2]={};
@@ -130,21 +134,21 @@ public:
      FAILED(dev->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root))))return fail("root signature");
   const D3D12_SHADER_BYTECODE code[]={
    {iv6SkySingle,sizeof(iv6SkySingle)},{iv6SkyMulti,sizeof(iv6SkyMulti)},{iv6SkySkyLight,sizeof(iv6SkySkyLight)},
-   {iv6SkyNoise,sizeof(iv6SkyNoise)},{iv6SkyClouds,sizeof(iv6SkyClouds)},{iv6SkyShadow,sizeof(iv6SkyShadow)},{iv6SkyComposite,sizeof(iv6SkyComposite)},{iv6SkyNight,sizeof(iv6SkyNight)}};
-  for(UINT i=0;i<8;i++){
+   {iv6SkyNoise,sizeof(iv6SkyNoise)},{iv6SkyClouds,sizeof(iv6SkyClouds)},{iv6SkyShadow,sizeof(iv6SkyShadow)},{iv6SkyComposite,sizeof(iv6SkyComposite)},{iv6SkyNight,sizeof(iv6SkyNight)},{iv6SkyDome,sizeof(iv6SkyDome)},{iv6SkyMist,sizeof(iv6SkyMist)}};
+  for(UINT i=0;i<10;i++){
    D3D12_COMPUTE_PIPELINE_STATE_DESC pd={};pd.pRootSignature=root.Get();pd.CS=code[i];
    if(FAILED(dev->CreateComputePipelineState(&pd,IID_PPV_ARGS(&ps[i]))))return fail("compute pipeline");
   }
-  D3D12_DESCRIPTOR_HEAP_DESC hd={D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,19*8*3,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};
+  D3D12_DESCRIPTOR_HEAP_DESC hd={D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,21*10*3,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};
   if(FAILED(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap))))return fail("heap");
   stride=dev->GetDescriptorHandleIncrementSize(hd.Type);
   constexpr auto rgba=DXGI_FORMAT_R16G16B16A16_FLOAT,byte4=DXGI_FORMAT_R8G8B8A8_UNORM;
-  const DXGI_FORMAT fmt[]={rgba,rgba,rgba,byte4,rgba,DXGI_FORMAT_R16_FLOAT,byte4,rgba,byte4,byte4,DXGI_FORMAT_R11G11B10_FLOAT};
-  UINT width[]={128,32,192,512,lw,sh,w,lw,128,1024,4096},height[]={32,32,96,512,lh,sh,h,lh,128,512,2048};
+  const DXGI_FORMAT fmt[]={rgba,rgba,rgba,byte4,rgba,DXGI_FORMAT_R16_FLOAT,byte4,rgba,byte4,byte4,DXGI_FORMAT_R11G11B10_FLOAT,rgba,rgba,rgba};
+  UINT width[]={128,32,192,512,lw*2,sh,w,lw*2,128,1024,4096,512,lw,lw},height[]={32,32,96,512,lh*2,sh,h,lh*2,128,512,2048,256,lh,lh};
   D3D12_HEAP_PROPERTIES hp={};hp.Type=D3D12_HEAP_TYPE_DEFAULT;hp.CreationNodeMask=hp.VisibleNodeMask=1;
   D3D12_RESOURCE_DESC d={};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;
   d.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-  for(UINT i=0;i<11;i++){
+  for(UINT i=0;i<14;i++){
    d.Width=width[i];d.Height=height[i];d.Format=fmt[i];
    if(FAILED(dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,N,nullptr,IID_PPV_ARGS(&tex[i]))))return fail("texture");
   }
@@ -163,7 +167,7 @@ public:
   if(!unit(c.sunDir,in.sunDir))c.sunDir[2]=-1.f;
   bool use=valid&&!f.reset&&f.frame==last+1&&f.dtMs>0&&f.dtMs<120;
   c.dtSec=safe(f.dtMs*.001f,0,.12f,.016f);c.nowSec=safe(in.time,0,1.e7f);
-  c.nearZ=f.nearZ;c.farZ=f.farZ;c.tick=UINT(f.frame);c.cheap=cheap?1:0;c.span=1400;
+  c.nearZ=f.nearZ;c.farZ=f.farZ;c.tick=UINT(f.frame);c.cheap=cheap?1:0;c.span=5000;
   c.night=safe(in.night,0,1);c.cover=safe(in.cover,0,1);c.rain=safe(in.rain,0,1);c.snow=safe(in.snow,0,1);
   c.fog=safe(in.fog,0,1);c.wetness=safe(in.wetness,0,1);c.lightning=safe(in.lightning,0,1);
   c.cloudBase=safe(in.cloudBase,100,8000,1050);c.cloudHeight=safe(in.cloudHeight,100,8000,1700);c.cloudType=safe(in.cloudType,0,1);
@@ -176,10 +180,11 @@ public:
    c.upperWindOffset[i]=prev.upperWindOffset[i]+safe(in.upper[i],-160,160)*c.dtSec;
    c.lowWindOffset[i]=prev.lowWindOffset[i]+safe(in.lower[i],-160,160)*c.dtSec;
   }
-  c.flashStrength=c.lightning;
+  c.flashStrength=c.lightning;c.padding[0]=in.traced?1.f:0.f;c.padding[1]=in.inside?1.f:0.f;c.padding2[0]=safe(in.dull,0,1,0);
   c.pageValid=in.skyMap?1u:0u;
   for(int i=0;i<4;i++)c.bolt[i]=safe(in.bolt[i],-1.e6f,1.e6f);
-  use=use&&prev.pageValid==c.pageValid;
+  // A doorway can change the mist source without a camera cut or weather change.
+  use=use&&prev.pageValid==c.pageValid&&prev.padding[1]==c.padding[1];
   bool moon=unit(c.moonDir,in.moonDir);
   for(int i=0;i<3;i++){
    if(!std::isfinite(f.eye[i]))return nullptr;
@@ -234,28 +239,33 @@ public:
   ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
   cmd->SetComputeRootConstantBufferView(0,upload->GetGPUVirtualAddress()+512*f.slot);
   const UINT cur=index?7u:4u,old=index?4u:7u;
-  Tex* inputs[]={colour,distance,tex[0].Get(),tex[1].Get(),tex[2].Get(),tex[old].Get(),tex[cur].Get(),tex[5].Get(),tex[3].Get(),tex[8].Get(),tex[9].Get(),tex[10].Get()};
-  const UINT targets[]={0,1,2,3,cur,5,10,6},uav[]={0,1,2,6,3,4,6,5};
+  Tex* inputs[]={colour,distance,tex[0].Get(),tex[1].Get(),tex[2].Get(),tex[old].Get(),tex[cur].Get(),tex[5].Get(),tex[3].Get(),tex[8].Get(),tex[9].Get(),tex[10].Get(),tex[index?12:13].Get(),tex[index?13:12].Get()};
+  const UINT targets[]={0,1,2,3,cur,5,10,index?13u:12u,6,11},uav[]={0,1,2,6,3,4,6,3,5,2};
   // Bind only the resources consumed by each entry point. The slot's previous
   // command list must have retired before this frame's descriptors are written.
-  const UINT reads[]={0,4,12,0,828,796,0,2015|2048};
-  for(UINT pass=0;pass<8;pass++){
+  const UINT reads[]={0,4,12,0,828,796,0,927|4096,2015|2048|8192,796};
+  static constexpr UINT made[]={0,1,2,3,4,5,7,9,6,8};
+  for(UINT pass=0;pass<10;pass++){
    if((pass==3||pass==6)&&noiseReady)continue;       // 6: the map of the Milky Way and the nebulae, made once
-   UINT k=(8*f.slot+pass)*19;
-   for(UINT j=0;j<12;++j)if((reads[pass]>>j)&1)
+   UINT k=(10*f.slot+pass)*21;
+   for(UINT j=0;j<14;++j)if((reads[pass]>>j)&1)
      dev->CreateShaderResourceView(inputs[j],nullptr,cpu(k+j));
    Tex* t=tex[targets[pass]].Get();
-   dev->CreateUnorderedAccessView(t,nullptr,nullptr,cpu(k+12+uav[pass]));
+   dev->CreateUnorderedAccessView(t,nullptr,nullptr,cpu(k+14+uav[pass]));
    turn(cmd,t,true);
    auto gpu=heap->GetGPUDescriptorHandleForHeapStart();gpu.ptr+=UINT64(stride)*k;
-   cmd->SetPipelineState(ps[pass<6?pass:pass==6?7:6].Get());cmd->SetComputeRootDescriptorTable(1,gpu);
-   auto d=t->GetDesc();cmd->Dispatch((UINT(d.Width)+7)/8,(d.Height+7)/8,1);
+   cmd->SetPipelineState(ps[made[pass]].Get());cmd->SetComputeRootDescriptorTable(1,gpu);
+   auto d=t->GetDesc();const UINT part=pass==9&&use?4:1;cmd->Dispatch((UINT(d.Width)/part+7)/8,(d.Height/part+7)/8,1);      // the sky of the mirrors: a sixteenth in each picture
    turn(cmd,t,false);
   }
   last=f.frame;prev=c;index^=1;valid=noiseReady=true;
   return tex[6].Get();
  }
- Tex* lookup() const noexcept {return valid?tex[2].Get():nullptr;}
+ #ifdef IV6_RAYS_LIVE
+ std::vector<Ptr<ID3D12PipelineState>> gone;
+ bool swap(UINT i,const void* code,size_t n){D3D12_COMPUTE_PIPELINE_STATE_DESC c{};c.pRootSignature=root.Get();c.CS={code,n};Ptr<ID3D12PipelineState> x;if(!dev||FAILED(dev->CreateComputePipelineState(&c,IID_PPV_ARGS(&x))))return false;gone.push_back(ps[i]);ps[i]=x;return true;}
+ #endif
+ Tex* lookup() const noexcept {return valid?tex[11].Get():nullptr;}
  Tex* shadow() const noexcept {return valid?tex[5].Get():nullptr;}
  void close() noexcept {
   if(mapped&&upload)upload->Unmap(0,nullptr);

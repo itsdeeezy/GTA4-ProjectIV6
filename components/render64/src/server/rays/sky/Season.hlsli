@@ -37,6 +37,8 @@ RWTexture2D<float> shadowOut:register(u4);
 RWTexture2D<float4> finalOut:register(u5);
 float3 viewRay(float2 uv){float2 n=uv*2-1;return front+rayX*n.x-rayY*n.y;}
 Texture2D<float4> noiseTex:register(t8);
+Texture2D<float4> oldMist:register(t12);
+Texture2D<float4> mistTex:register(t13);
 RWTexture2D<float4> noiseOut:register(u6);
 Texture2D<float4> weatherTex:register(t9);
 Texture2D<float4> moonTex:register(t10);

@@ -4,9 +4,10 @@
 #include "Card.h"
 #include "SrWarm.h"
 #include "Gen.h"
+#include "Crisp.h"
 namespace iv6rt {
 struct Dlss : Card {
- UINT ow=0,oh=0;uint64_t frame=0;Sr sr;Gen gen;UINT between=0;Shared colour,depth,motion,out,mid[Gen::MOST];      // between: pictures DLSS adds after each real one
+ UINT ow=0,oh=0;uint64_t frame=0;Sr sr;Gen gen;Crisp crisp;UINT between=0;Shared colour,depth,motion,out,mid[Gen::MOST];      // between: pictures DLSS adds after each real one
  std::unique_ptr<sr_flight::Warmed> warm;
  ~Dlss(){drain();gen.close();sr.close();for(auto* s:{&colour,&depth,&motion,&out})drop(*s);for(auto& s:mid)drop(s);}
  ComPtr<ID3D12QueryHeap> times;ComPtr<ID3D12Resource> ticks;      // test builds: how long the card needs
@@ -16,6 +17,7 @@ struct Dlss : Card {
   log=file;w=W;h=H;ow=OW;oh=OH;needRays=false;
   if(!open(dev))return false;
   if(!bridge(colour,DXGI_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM)||!bridge(depth,DXGI_FORMAT_R32_FLOAT,VK_FORMAT_R32_SFLOAT)||!bridge(motion,DXGI_FORMAT_R16G16_FLOAT,VK_FORMAT_R16G16_SFLOAT)||!bridge(out,DXGI_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM,OW,OH))return false;
+  crisp.init(d.Get(),out.r.Get(),motion.r.Get());
   #ifdef IV6_RAYS_LIVE
   sr.model=sr_flight::model();
   D3D12_QUERY_HEAP_DESC qh{D3D12_QUERY_HEAP_TYPE_TIMESTAMP,2,0};d->CreateQueryHeap(&qh,IID_PPV_ARGS(&times));buffer(d.Get(),16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,false,ticks);
@@ -37,10 +39,11 @@ struct Dlss : Card {
   if(!begin(s))return fail("list");
   const auto R=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,U=D3D12_RESOURCE_STATE_UNORDERED_ACCESS,C=D3D12_RESOURCE_STATE_COMMON;
   D3D12_RESOURCE_BARRIER b[]={turn(colour.r.Get(),C,R),turn(depth.r.Get(),C,R),turn(motion.r.Get(),C,R),turn(out.r.Get(),C,U)};cmd->ResourceBarrier(4,b);
-  f.frame=frame;f.slot=s;
+  f.frame=frame;f.slot=s;crisp.look();
   if(times)cmd->EndQuery(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
   const auto started=frame?sr_flight::Clock::time_point{}:sr_flight::Clock::now();
-  const bool ok=(warm?warm->feature:sr).evaluate(cmd.Get(),f,colour.r.Get(),depth.r.Get(),motion.r.Get(),out.r.Get());
+  const bool ok=(warm?warm->feature:sr).evaluate(cmd.Get(),f,colour.r.Get(),depth.r.Get(),motion.r.Get(),crisp.on()?crisp.soft.Get():out.r.Get());
+  if(ok&&crisp.on())crisp.work(cmd.Get(),f.reset||!frame);
   if(!frame)sr_flight::elapsed(log,"first live evaluation recording",started);
   if(times){cmd->EndQuery(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);cmd->ResolveQueryData(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);}
   if(ok&&between){

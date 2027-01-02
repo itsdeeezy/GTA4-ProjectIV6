@@ -3,7 +3,7 @@ PROJECT IV6 1.6
 The HUD is a changed version of GTA VI-Inspired HUD by Geckomacabre (https://github.com/Geckomacabre/GTA-VI-Inspired-HUD),
 rewritten for GTA IV with a new minimap. License: LICENSE_GTA-VI-Inspired-HUD.txt.
 
-New in 1.6: ray tracing, real clouds and stars, living water, seasons, DLSS and FSR (Standard), a Windows launcher and
+New in 1.6: ray tracing, real clouds and stars, seasons, DLSS and FSR (Standard), a Windows launcher and
 many fixes from your reports. Winter in Liberty City came with 1.5: read Winter Guide.md for what to try and how to switch it off, CHANGELOG.txt for the
 rest, KNOWN_FAULTS.txt for what is not perfect yet and SWITCHES.txt for every winter switch.
 How to install: INSTALL.txt at the top of the download.

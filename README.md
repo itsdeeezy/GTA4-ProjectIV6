@@ -36,7 +36,7 @@ Need help? Use **Help & repair → [Get help on Discord](https://discord.gg/k7EH
 
 | Graphics | What to prepare |
 | --- | --- |
-| Standard | A Vulkan 1.3 GPU and current drivers. IV6 includes its own FusionFix variant and script hooks. If you have a `d3d9.dll` beside `GTAIV.exe`, back it up and move it out of the game folder first. |
+| Standard | A DirectX 12 graphics card that also supports Vulkan 1.3 (about GeForce GTX 900, Radeon RX 5000, Intel Arc or newer) and current drivers. IV6 has its own renderer: Vulkan draws the city, DirectX 12 does the sky, ray tracing and DLSS. There is no DirectX 9 mode. IV6 includes its own FusionFix variant and script hooks. If you have a `d3d9.dll` beside `GTAIV.exe`, back it up and move it out of the game folder first. |
 | RTX Remix | An NVIDIA RTX GPU and driver 616.92 or newer. The launcher can download and install [gta4-rtx 1.8.0 by xoxor4d](https://github.com/xoxor4d/gta4-rtx/releases/tag/v1.8.0) for you, straight from its official GitHub page (3.5 GB). You can also install it yourself first. Keep its FusionFix. See the [RTX instructions](docs/INSTALL.txt) for memory requirements. |
 
 <details>
@@ -48,7 +48,7 @@ If you prefer to assemble the ZIP yourself, download all three parts from the [1
 copy /b IV6-1.6.zip.001+IV6-1.6.zip.002+IV6-1.6.zip.003 IV6-1.6.zip
 ```
 
-The first two parts are each 2,000,000,000 bytes. The last is 1,834,546,154 bytes. The assembled ZIP is 5,834,546,154 bytes. Verify its SHA-256 in PowerShell.
+The first two parts are each 2,000,000,000 bytes. The last is 1,835,031,107 bytes. The assembled ZIP is 5,835,031,107 bytes. Verify its SHA-256 in PowerShell.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.6.zip'
@@ -57,7 +57,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.6.zip'
 Expected SHA-256
 
 ```text
-ef707211680e986b152a10554f16b1cd02159d5be0aa1907fd2deb1c2d266111
+7e75d962a8f039c57b5f95ae1a29766bc6b005af783b46ceaffe823c6fe15cec
 ```
 
 If the hash matches, choose `IV6-1.6.zip` in the launcher. If it differs, check the filenames and download the parts again before installing.
@@ -78,6 +78,20 @@ The launcher lists the settings available for your installed features and graphi
 
 > **Protect your progress.** If Windows blocks writes to the game folder, IV6 can keep the active copies of your settings, bank, garage, trunk and phone photos in `%LOCALAPPDATA%\ProjectIV6\VirtualStore`. Paste that path into File Explorer and back up the entire folder if it exists. **Never delete it**, even when reinstalling IV6 or changing profiles.
 
+### Graphics presets
+
+Pick a preset in the launcher under **Mod settings**, or in the game under **Settings → Graphics → Project IV6 preset**. The launcher marks the one that fits your graphics card. You can still change every option on its own afterwards.
+
+| Preset | What it sets |
+| --- | --- |
+| Performance | The most fps: upscaling at 67%, GTA IV's own sky and lighter snow. |
+| Balanced | The start setting. Smooth edges at full size, real clouds and sky, 16x texture filtering. |
+| High | Adds real shadows from every lamp. |
+| Ultra | Adds light from neon signs and lit walls, and reflections on cars. |
+| Path tracing | Light travels from wall to wall. For the fastest cards. |
+
+**Texture filtering** keeps streets and walls sharp at a flat angle: Game default, 2x, 4x, 8x or 16x. **DLSS sharpness** goes from Off to Maximum. The RTX Remix edition has four presets of its own in the launcher.
+
 ### Ray tracing, sky, sea and seasons
 
 These belong to the **Standard** edition. Each has its own switch in the launcher under **Mod settings**, and in the game under **hold V or Back → Options → Winter and Christmas**.
@@ -89,15 +103,16 @@ These belong to the **Standard** edition. Each has its own switch in the launche
 | Ray tracing: Path tracing | Light travels on from wall to wall. The best picture and the slowest. |
 | Real car paint | Clear lacquer, metal flakes that sparkle in the sun, and chrome and rims that mirror the real street. Works with Full and Path tracing. |
 | Real sky and clouds | Volumetric clouds that follow the wind and the weather, the sun, the moon with its real face and phases, more than 9,000 real stars, planets and the Milky Way. |
+| Clear view into the distance | Takes away GTA IV's flat white and blue haze, so far buildings keep their real colors. |
 | New York weather | Storm cells over parts of the city, harbor fog, sea breeze, and streets that dry slowly after the rain. |
-| Living Water | Waves follow the wind, boats leave a wake and everything that falls in makes rings. |
+| Water | GTA IV's own water, with real reflections when ray tracing is on. Living Water is an option that starts off: waves follow the wind and boats leave a wake. |
 | Season | Winter all year, the living year, or one season you pick. In the living year winter brings a lot of snow that keeps growing. |
 
-Ray tracing starts off and needs a graphics card that supports it. The sky, the water and the living year start on. Trees and streets of a new season are complete after the next start of the game.
+Ray tracing starts off and needs a graphics card that supports it. The sky and the living year start on. The living year begins with winter on your first day, and each new season arrives with the next start of the game, so trees, streets and snow always match.
 
 ### DLSS, FSR and frame generation
 
-The **Standard** edition includes NVIDIA DLSS for GeForce RTX cards and AMD FSR 2.4 for any Vulkan 1.3 graphics card. Everything starts off. Change it in the game under **Settings → Graphics**, and the picture follows as soon as you leave the menu, without a restart. You can also set it in the launcher under **Mod settings → Graphics** before you play.
+The **Standard** edition includes NVIDIA DLSS for GeForce RTX cards and AMD FSR 2.4 for any Vulkan 1.3 graphics card. Smooth edges at full size (Native AA) are on from the start, the rest is off. Change it in the game under **Settings → Graphics**, and the picture follows as soon as you leave the menu, without a restart. You can also set it in the launcher under **Mod settings → Graphics** before you play.
 
 | Option | What it does |
 | --- | --- |
@@ -149,6 +164,60 @@ If you need the full ZIP for a build, the launcher downloads the [1.6 data packa
 The Rust launcher and original code owned exclusively by itsdeeezy are available under the [MIT License](LICENSE). You may use that code commercially with the copyright and license notices intact. See [licensing by component](LICENSING.md) for the limits on adaptations, third-party code, art and recordings. The source tree and reusable mod package are separate so players only need to download the launcher manually.
 
 ## Credits and permissions
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+
+RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
 
 RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
 

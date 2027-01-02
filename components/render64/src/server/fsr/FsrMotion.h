@@ -33,9 +33,10 @@ float metres(float z) {
 }
 // Relative distance error. The nearest of two samples, so that an outline may move by a part of a pixel.
 float depthError(float2 uv, float want, float2 px) {
-    float a = metres(tex2Dlod(previousDepth, float4(uv + .5*px, 0, 0)).r);
-    float b = metres(tex2Dlod(previousDepth, float4(uv - .5*px, 0, 0)).r);
-    return min(abs(a - want), abs(b - want)) / max(want, .5);
+    // Or by a whole one: the picture lies a part of a pixel further every time, and an edge that stands still jumps to and fro.
+    float2 at = (floor(uv / px) + .5) * px; float e = 1.e9;
+    for (int k = 0; k < 9; k++) e = min(e, abs(metres(tex2Dlod(previousDepth, float4(at + (float2(k % 3, k / 3) - 1)*px, 0, 0)).r) - want));
+    return e / max(want, .5);
 }
 float colorError(float2 oldUV, float3 c[5], float2 px) {
     float e = 0;
@@ -68,7 +69,7 @@ Outputs main(float2 uv : TEXCOORD0) {
     // the way back to the last frame, never twice in the texture samples.
     float2 here = uv - jitterUV.xy;
     float2 sampleUV = history.y > .5 ? uv : here;
-    float w = tex2Dlod(viewDistance, float4(sampleUV, 0, 0)).r;
+    float w = tex2Dlod(viewDistance, float4(max(sampleUV, history.zw), 0, 0)).r;
     [branch] if (!(n > 0 && f > n && w > 0)) return o;
     float biasZ = (n / (f - n)) * (1.0 - f / max(w, n));
     // Reversed: 1 near, 0 far. Counted towards 1, all distances beyond a few metres would share the
@@ -98,10 +99,13 @@ Outputs main(float2 uv : TEXCOORD0) {
         wrong += outside(back + delta + t, now(sampleUV + t), px) > .010 ? 1 : 0;
     }
     float off = depthError(back + delta, w*prior.w, px);
-    bool moved = wrong > .5 || off > .04 || self > .05;
+    bool moved = wrong > 1.5 || off > .04;
     bool slides = dot(delta*frame.xy, delta*frame.xy) > .04;
     [branch] if (!moved && !slides) { o.mask = o.motion.z = saturate(self*5 - .4) * .6; return o; }
 
+    // A far wall of equal windows: one sub-pixel step in eight made the next window fit better than its own, and the wall
+    // got a movement it never made (lit windows blinked). Where the distance agrees with the camera, far things stand.
+    [branch] if (off <= .04 && w > 90) { o.mask = o.motion.z = saturate(self*5 - .4) * .6; return o; }
     float2 best = delta;
     float least = a * .8;                          // another answer has to be clearly better
     float2 start = 0;
@@ -140,8 +144,12 @@ Outputs main(float2 uv : TEXCOORD0) {
         float2 t = TAP[i2]*2*px;
         now5 += outside(back + best + t, now(sampleUV + t), px) > .010 ? 1 : 0;
     }
-    [branch] if (off <= .04 && !(now5 < still5 - .5 && least < a * .7)) {
+    [branch] if (off <= .04 && !(now5 < still5 - (w > 25 ? 1.5 : .5) && least < a * (w > 25 ? .5 : .7))) {
         o.motion.xy = delta * frame.xy; o.mask = o.motion.z = saturate(self*5 - .4) * .6; return o;
+    }
+    // Less than a part of a pixel beside the camera's own answer is the shaking of the samples, not a movement.
+    [branch] if (off <= .04 && dot((best - delta)*frame.xy, (best - delta)*frame.xy) < .36) {
+        o.motion.xy = delta * frame.xy; o.mask = o.motion.z = saturate(self*5 - .4) * .4; return o;
     }
     o.motion.xy = best * frame.xy;
     o.motion.w = 1;

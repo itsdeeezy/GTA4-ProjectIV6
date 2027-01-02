@@ -104,6 +104,7 @@ public class Gunplay : Script
 
     class Trk
     {
+        public bool placed,noDeck; public int unsupported; public double lastProbe;
         public Ped ped; public int key; public double seen, hitTime = -99, fleeAt = -1, armedSeen = -99; public bool focusVital, dead, armed, hostile, incap, cop, mission, protectedHit;
         public float dist; public int zone; public Vector3 at;
     }
@@ -1386,6 +1387,69 @@ public class Gunplay : Script
     }
 
     // ------------------------------------------------------------------ people around
+    // Hostile Negotiation. The guards' scripted stop points sit on the lip
+    // of a sloping duct. A root probe can say "grounded" while one boot is
+    // over a two-metre drop. Check both feet against the local slope.
+    static bool OnDuct(float x,float y,float z)
+    {
+        return x>=1209.02f && x<=1209.51f &&
+            (Math.Abs(y-1440.21f)<.39f || Math.Abs(y-1441.41f)<.42f || Math.Abs(y-1446.43f)<.28f) &&
+            Math.Abs(z-(32.33f-.111f*(y-1440f)))<.14f;
+    }
+    static bool Deck(float root,float surface)
+    {
+        float dist=root-surface;
+        return dist>=.84f && dist<=1.17f;
+    }
+    static float DeckZ(Vector3 at,float dx)
+    {
+        GTA.Native.Pointer z=typeof(float);
+        if(!Function.Call<bool>("GET_GROUND_Z_FOR_3D_COORD",at.X+dx,at.Y,at.Z+.38f,z)) return float.NaN;
+        return (float)z;
+    }
+    static bool OverEdge(float root,float l,float r)
+    {
+        // Unknown collision is not evidence of a drop.
+        return l>28f && r>28f && l<root && r<root && (root-l>1.55f || root-r>1.55f);
+    }
+    void CheckFooting(Trk t,Ped me,bool combat)
+    {
+        Ped p=t.ped; Vector3 pos=t.at;
+        if(t.placed || !OnDuct(pos.X,pos.Y,pos.Z))return;
+        try {
+            if(combat || Game.Paused || !Player.CanControlCharacter || !me.isAlive || me.isInVehicle() ||
+               Function.Call<int>("GET_CURRENT_EPISODE")!=0 || !Function.Call<bool>("GET_MISSION_FLAG") ||
+               Function.Call<bool>("IS_MOBILE_PHONE_CALL_ONGOING") ||
+               !p.isRequiredForMission || !p.isAlive || p.isInVehicle() || p.isRagdoll ||
+               p.Velocity.Length()>.055f || Function.Call<bool>("IS_CHAR_IN_AIR",p) ||
+               Function.Call<bool>("IS_CHAR_SHOOTING",p)) { t.unsupported=0;return; }
+            GTA.Native.Pointer room=typeof(int),gun=typeof(int);
+            Function.Call("GET_KEY_FOR_CHAR_IN_ROOM",p,room);
+            Function.Call("GET_CURRENT_CHAR_WEAPON",p,gun);
+            if((int)room!=unchecked((int)0xA8F0856F) || (int)gun!=12){t.unsupported=0;return;}
+            Vector3 l=p.GetBonePosition(Bone.LeftFoot),r=p.GetBonePosition(Bone.RightFoot);
+            if((l-pos).Length()>1.4f || (r-pos).Length()>1.4f ||
+               pos.Z-Math.Min(l.Z,r.Z)<.66f || pos.Z-Math.Max(l.Z,r.Z)<.27f ||
+               !OverEdge(pos.Z,DeckZ(l,0),DeckZ(r,0))) {t.unsupported=0;return;}
+            if(now-t.lastProbe>.45)t.unsupported=0;
+            t.lastProbe=now;
+            if(++t.unsupported<6)return;
+            t.unsupported=0;
+            // Inside is west. Check both boots plus a margin under the toes.
+            // Only one adjustment, no change in Z, tasks, collision, or AI.
+            for(int step=4;step<=8;step++){
+                float dx=-.05f*step;
+                if(!Deck(pos.Z,DeckZ(pos,dx)) || !Deck(pos.Z,DeckZ(l,dx)) ||
+                   !Deck(pos.Z,DeckZ(r,dx)) || !Deck(pos.Z,DeckZ(l,dx+.15f)) ||
+                   !Deck(pos.Z,DeckZ(r,dx+.15f)))continue;
+                t.placed=true;
+                Function.Call("SET_CHAR_COORDINATES_NO_OFFSET",p,pos.X+dx,pos.Y,pos.Z);
+                Log("duct footing "+pos+" dx="+dx.ToString("F3",CultureInfo.InvariantCulture));
+                return;
+            }
+            if(!t.noDeck){Log("duct footing no confirmed surface at "+pos);t.noDeck=true;}
+        } catch(Exception ex) { t.placed=true;Log("duct footing skipped "+ex.Message); }
+    }
     void ScanPeds(Ped me)
     {
         if (now < nextScan) return;
@@ -1412,6 +1476,8 @@ public class Gunplay : Script
                 t.armed = armed; if (armed) t.armedSeen = now;
                 bool combat = false; try { combat = p.isInCombat; } catch { }
                 t.hostile = armed || combat;
+                if(t.mission && t.dist<32f && mp.X>1175 && mp.X<1245 && mp.Y>1420 && mp.Y<1490 && mp.Z>10 && mp.Z<40)
+                    CheckFooting(t,me,combat);
             }
             live.Add(t);
         }

@@ -55,9 +55,112 @@ fn choices(key: &str) -> Option<&'static [&'static str]> {
         "Upscaler" => Some(&["AMD FSR", "NVIDIA DLSS"]),
         "RayTracing" => Some(&["Off", "Lamp shadows", "Full", "Path tracing"]),
         "FSRFrameGeneration" => Some(&["Off", "2x", "3x", "4x"]),
+        "TextureFilter" => Some(&["Game default", "2x", "4x", "8x", "16x"]),
+        "Sharpness" => Some(&["Off", "Low", "Medium", "Standard", "High", "Maximum"]),
         "Season" => Some(&["Winter all year", "Living year", "Spring", "Summer", "Autumn"]),
         _ => None,
     }
+}
+
+// Everything that costs frames, by the speed of the PC. The game's Graphics page has the
+// same table for Standard (components/iv6fix/source/iv6/fsr.h).
+const STANDARD: [&str; 5] = ["Performance", "Balanced", "High", "Ultra", "Path tracing"];
+const RTX: [&str; 4] = ["Performance", "Balanced", "High", "Ultra"];
+type Line = (&'static str, &'static [&'static str]);
+const STANDARD_LINES: &[Line] = &[
+    ("Upscaler", &["1", "1", "1", "1", "1"]),
+    ("FSRMode", &["2", "1", "1", "1", "1"]),
+    ("RayTracing", &["0", "0", "1", "2", "3"]),
+    ("CarPaint", &["0", "1", "1", "1", "1"]),
+    ("Sky", &["0", "1", "1", "1", "1"]),
+    ("TextureFilter", &["3", "4", "4", "4", "4"]),
+    ("Quality", &["0.55", "1", "1", "1", "1"]),
+    ("FlakeCount", &["0.35", "1", "1", "1", "1"]),
+    ("SnowRange", &["0.7", "1", "1", "1", "1"]),
+];
+const RTX_LINES: &[Line] = &[
+    ("RtxRays", &["0.6", "0.6", "0.75", "0"]),
+    ("RtxFogGrid", &["12", "8", "8", "4"]),
+    ("RtxCache", &["1", "0", "0", "0"]),
+    ("RtxCarView", &["1", "0", "0", "0"]),
+    ("RtxPeopleView", &["1", "0", "0", "0"]),
+    ("Quality", &["0.55", "1", "1", "1"]),
+    ("FlakeCount", &["0.35", "1", "1", "1"]),
+    ("SnowRange", &["0.7", "1", "1", "1"]),
+];
+const WINTER: &str = "VIWinter/VIWinter.ini";
+
+fn table(root: &Path) -> Result<(&'static [&'static str], &'static [Line])> {
+    let flags = install::settings(root).context("Could not load your installation settings.")?;
+    Ok(match flags.get("renderer").map(String::as_str) {
+        Some("rtx") => (&RTX, RTX_LINES),
+        _ => (&STANDARD, STANDARD_LINES),
+    })
+}
+
+// Where the number after "key=" stands. None: missing, twice or not a number.
+fn number(data: &[u8], key: &str) -> Option<std::ops::Range<usize>> {
+    let (mut inside, mut found) = (false, None);
+    for raw in data.split(|b| *b == b'\n') {
+        let text = raw.split(|b| *b == b';' || *b == b'#').next()?.trim_ascii();
+        let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
+        if text.starts_with(b"[") {
+            inside = text.eq_ignore_ascii_case(b"[Winter]");
+        } else if inside {
+            let Some(n) = text.iter().position(|c| *c == b'=') else { continue };
+            if !text[..n].trim_ascii().eq_ignore_ascii_case(key.as_bytes()) {
+                continue;
+            }
+            let value = text[n + 1..].trim_ascii();
+            if found.is_some() || value.is_empty() || !value.iter().all(|c| c.is_ascii_digit() || *c == b'.') {
+                return None;
+            }
+            let at = value.as_ptr() as usize - data.as_ptr() as usize;
+            found = Some(at..at + value.len());
+        }
+    }
+    found
+}
+
+/// The presets of this installation and the one its settings match now.
+pub fn presets(root: &Path) -> Result<Value> {
+    if install::status(root) != "installed" {
+        return Ok(Value::Null);
+    }
+    let (names, lines) = table(root)?;
+    let data = read(root, WINTER)?;
+    if data.is_empty() {
+        return Ok(Value::Null);
+    }
+    let current = (0..names.len()).find(|i| {
+        lines.iter().all(|(key, values)| number(&data, key).is_some_and(|r| &data[r] == values[*i].as_bytes()))
+    });
+    Ok(json!({"names": names, "current": current}))
+}
+
+pub fn use_preset(root: &Path, index: usize) -> Result<()> {
+    let _guard = EDIT
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Restart the launcher to edit settings."))?;
+    ensure!(game::valid(root), "Select GTA IV Complete Edition 1.2.0.59.");
+    game::stopped()?;
+    ensure!(install::status(root) == "installed", "Install Project IV6 first.");
+    apply(root, index)
+}
+
+fn apply(root: &Path, index: usize) -> Result<()> {
+    let (names, lines) = table(root)?;
+    ensure!(index < names.len(), "Invalid preset");
+    let before = read(root, WINTER)?;
+    let mut data = before.clone();
+    for (key, values) in lines {
+        let at = number(&data, key).with_context(|| format!("{key} is missing in {WINTER}. Repair the installation first."))?;
+        data.splice(at, values[index].bytes());
+    }
+    if data == before {
+        return Ok(());
+    }
+    save(root, WINTER, &before, &data)
 }
 
 // Return the one editable byte. Reject duplicate keys, custom numbers and UTF-16.
@@ -146,7 +249,13 @@ fn edit(root: &Path, row: Row, value: u8) -> Result<()> {
     if bytes[at] == new_value {
         return Ok(());
     }
+    let before = bytes.clone();
+    bytes[at] = new_value;
+    save(root, file, &before, &bytes)
+}
 
+// Keep the old file as a backup, write the new one beside it and swap them.
+fn save(root: &Path, file: &str, before: &[u8], after: &[u8]) -> Result<()> {
     install::safe(root, BACKUPS)?;
     let dir = root.join(BACKUPS);
     fs::create_dir_all(&dir)?;
@@ -154,20 +263,17 @@ fn edit(root: &Path, row: Row, value: u8) -> Result<()> {
     let path = root.join(file);
     let backup = dir.join(format!("{now}-{}.bak", file.replace('/', "-")));
     let mut saved = File::create_new(backup)?;
-    saved.write_all(&bytes)?;
+    saved.write_all(before)?;
     saved.sync_all()?;
 
     let tmp = path.with_extension(format!("iv6-{now}.tmp"));
     let mut writer = File::create_new(&tmp)?;
     let result = (|| -> Result<()> {
-        let previous = bytes[at];
-        bytes[at] = new_value;
-        writer.write_all(&bytes)?;
+        writer.write_all(after)?;
         writer.sync_all()?;
         drop(writer);
-        bytes[at] = previous;
         ensure!(
-            read(root, file)? == bytes,
+            read(root, file)? == before,
             "Another program changed {file}. Refresh and try again."
         );
         fs::rename(&tmp, &path)
@@ -251,6 +357,52 @@ mod tests {
         assert_eq!(position(b"FSRMode=5", "", "FSRMode"), None);
         assert_eq!(position(b"Enabled=2", "", "Enabled"), None);
         Ok(())
+    }
+
+    #[test]
+    fn graphics_presets_apply() -> Result<()> {
+        for (renderer, names, lines) in [("standard", &STANDARD[..], STANDARD_LINES), ("rtx", &RTX[..], RTX_LINES)] {
+            let dir = tempfile::tempdir()?;
+            let root = dir.path();
+            fs::create_dir(root.join(".iv6-launcher"))?;
+            fs::create_dir(root.join("VIWinter"))?;
+            let mut flags = plan::defaults();
+            flags.insert("renderer".into(), renderer.into());
+            fs::write(root.join(".iv6-launcher/record.json"), serde_json::to_vec(&json!({"flags": flags, "hashes": {}}))?)?;
+            fs::write(root.join(".iv6-launcher/installed"), b"")?;
+            let mut ini = String::from("; Quality=9\r\n[Winter]\r\nDebug=7 ; stays\r\n");
+            for (key, values) in lines {
+                assert_eq!(values.len(), names.len(), "{key}");
+                ini += &format!("{key} = 5 ; was\r\n");
+            }
+            fs::write(root.join(WINTER), &ini)?;
+            assert_eq!(presets(root)?["current"], Value::Null);
+            for i in 0..names.len() {
+                apply(root, i)?;
+                assert_eq!(presets(root)?["current"], i);
+                let text = fs::read_to_string(root.join(WINTER))?;
+                assert!(text.starts_with("; Quality=9\r\n[Winter]\r\nDebug=7 ; stays\r\n"));
+                for (key, values) in lines {
+                    assert!(text.contains(&format!("{key} = {} ; was\r\n", values[i])), "{key}");
+                }
+            }
+            assert!(apply(root, names.len()).is_err());
+            fs::write(root.join(WINTER), "[Winter]\r\nQuality=1\r\n")?;
+            assert!(apply(root, 0).is_err());
+            assert_eq!(fs::read_to_string(root.join(WINTER))?, "[Winter]\r\nQuality=1\r\n");
+        }
+        Ok(())
+    }
+
+    // The game's own Graphics page must offer the same presets.
+    #[test]
+    fn presets_match_the_game_menu() {
+        let text = include_str!("../../components/iv6fix/source/iv6/fsr.h");
+        for (key, values) in STANDARD_LINES {
+            let line = text.lines().find(|l| l.trim_start().starts_with(&format!("{{ L\"{key}\","))).expect(key);
+            let quoted: Vec<&str> = line.split("L\"").skip(2).filter_map(|s| s.split('"').next()).collect();
+            assert_eq!(&quoted, values, "{key}");
+        }
     }
 
     #[test]

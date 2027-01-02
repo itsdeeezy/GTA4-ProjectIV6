@@ -200,6 +200,9 @@ D3DPRESENT_PARAMETERS getPresParamFromRaw(const uint32_t* rawPresentationParamet
   presParam.FullScreen_RefreshRateInHz = *reinterpret_cast<const UINT*>(rawPresentationParameters + 12);
   presParam.PresentationInterval = (UINT) * reinterpret_cast<const UINT*>(rawPresentationParameters + 13);
 
+#ifdef IV6_RAYS_LIVE
+  presParam.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;      // test builds always run without a limit
+#endif
   return presParam;
 }
 
@@ -589,6 +592,8 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DDevice9Ex_Destroy:
       {
         GET_RES(pD3DDevice, gpD3DDevices);
+        // Return temporarily bound snow MRTs while the old device still exists.
+        iv6rt::rays.lift(pD3DDevice);
         IV6Amd::release(pD3DDevice);
         iv6rt::rays.release(); iv6rt::rays.year.release(); iv6rt::rays.lacquer.release();
         safeDestroy(pD3DDevice, pD3DDeviceHandle);
@@ -741,6 +746,8 @@ void ProcessDeviceCommandQueue() {
           done = true;
         }
 
+        // Return temporarily bound snow MRTs while the old device still exists.
+        iv6rt::rays.lift(pD3DDevice);
         IV6Amd::release(pD3DDevice);
         iv6rt::rays.release(); iv6rt::rays.year.release(); iv6rt::rays.lacquer.release();
         //Release implicit swapchain
@@ -769,6 +776,8 @@ void ProcessDeviceCommandQueue() {
           done = true;
         }
 
+        // Return temporarily bound snow MRTs while the old device still exists.
+        iv6rt::rays.lift(pD3DDevice);
         IV6Amd::release(pD3DDevice);
         iv6rt::rays.release(); iv6rt::rays.year.release(); iv6rt::rays.lacquer.release();
         //Release implicit swapchain
@@ -1024,6 +1033,7 @@ void ProcessDeviceCommandQueue() {
         if (pSourceTexture != nullptr && pDestinationTexture != nullptr) {
           hresult = pD3DDevice->UpdateTexture(IN pSourceTexture, IN pDestinationTexture);
           CHECK_HR(hresult);
+          if (SUCCEEDED(hresult)) iv6rt::rays.arrived(pSourceTexture, pDestinationTexture);
         }
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1108,6 +1118,7 @@ void ProcessDeviceCommandQueue() {
         }
         assert((pHandle != 0 && pRenderTarget != 0) || pHandle == 0);
         if ((pHandle != 0 && pRenderTarget != 0) || pHandle == 0) {
+          iv6rt::rays.lift(pD3DDevice);
           hresult = IV6Amd::scale.target(pD3DDevice, IN RenderTargetIndex, IN pRenderTarget);
           iv6rt::rays.target(pD3DDevice, RenderTargetIndex, pRenderTarget);
           CHECK_HR(hresult);
@@ -1118,6 +1129,7 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DDevice9Ex_GetRenderTarget:
       {
         GET_RES(pD3DDevice, gpD3DDevices);
+        iv6rt::rays.lift(pD3DDevice);
         PULL_D(RenderTargetIndex);
         PULL_HND(pSurfaceHandle);
         IDirect3DSurface9* pRenderTarget = nullptr;
@@ -1178,6 +1190,7 @@ void ProcessDeviceCommandQueue() {
       case IDirect3DDevice9Ex_Clear:
       {
         GET_RES(pD3DDevice, gpD3DDevices);
+        iv6rt::rays.lift(pD3DDevice);
         PULL_D(Count);
         PULL_D(Flags);
         PULL_OBJ(float, Z);
@@ -1303,7 +1316,7 @@ void ProcessDeviceCommandQueue() {
             pD3DDevice->SetVertexShader(p[0] ? gpD3DVertexShaders.lookup(p[0]) : nullptr); break;
           case IDirect3DDevice9Ex_SetPixelShader:
             iv6rt::rays.usePs(p[0] ? gpD3DPixelShaders.lookup(p[0]) : nullptr);
-            pD3DDevice->SetPixelShader(iv6rt::rays.program(pD3DDevice, p[0] ? gpD3DPixelShaders.lookup(p[0]) : nullptr)); break;
+            pD3DDevice->SetPixelShader(IV6Amd::fade.use(iv6rt::rays.program(pD3DDevice, p[0] ? gpD3DPixelShaders.lookup(p[0]) : nullptr))); break;
           case IDirect3DDevice9Ex_SetIndices:
             iv6rt::rays.state.indices(p[0] ? gpD3DResources.lookup(p[0]) : nullptr);
             pD3DDevice->SetIndices(p[0] ? (IDirect3DIndexBuffer9*) gpD3DResources.lookup(p[0]) : nullptr); break;
@@ -1319,7 +1332,7 @@ void ProcessDeviceCommandQueue() {
             if (n == 30 && p[0] == 210 && p[1] == 7 && IV6Amd::tagged((const float*) (p + 2)))
               { iv6rt::rays.picture(pD3DDevice, (const float*) (p + 2)); IV6Amd::scene(pD3DDevice, (const float*) (p + 2)); }
             else iv6rt::rays.constant(p[0], (const float*) (p + 2), p[1]);
-            pD3DDevice->SetPixelShaderConstantF(p[0], IV6Amd::scale.constants(1, p[0], (const float*) (p + 2), p[1]), p[1]); break;
+            pD3DDevice->SetPixelShaderConstantF(p[0], IV6Amd::scale.constants(1, p[0], iv6rt::haze.thin(p[0], (const float*) (p + 2), p[1]), p[1]), p[1]); break;
           case IDirect3DDevice9Ex_DrawIndexedPrimitive:   // IV6
           {
             IV6Amd::scale.draw(pD3DDevice, p[5]); IV6Amd::drawn('D', p[5]);
@@ -1761,6 +1774,7 @@ void ProcessDeviceCommandQueue() {
         if (SUCCEEDED(hresult)) {
           gpD3DPixelShaders[pHandle] = pShader;
           iv6rt::rays.pixel(pShader, pFunction, dataSize);
+          IV6Amd::fade.made(pD3DDevice, pShader, pFunction, dataSize);
         }
         CHECK_HR(hresult);
         SEND_OPTIONAL_CREATE_FUNCTION_SERVER_RESPONSE(hresult, currentUID);
@@ -1775,7 +1789,7 @@ void ProcessDeviceCommandQueue() {
           pShader = gpD3DPixelShaders.lookup(pHandle);
         }
         iv6rt::rays.usePs(pShader);
-        const auto hresult = pD3DDevice->SetPixelShader(iv6rt::rays.program(pD3DDevice, pShader));
+        const auto hresult = pD3DDevice->SetPixelShader(IV6Amd::fade.use(iv6rt::rays.program(pD3DDevice, pShader)));
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1792,7 +1806,7 @@ void ProcessDeviceCommandQueue() {
         if (StartRegister == 210 && Count == 7 && pConstantData_len == 28 * sizeof(float) && IV6Amd::tagged(pConstantData))
           { iv6rt::rays.picture(pD3DDevice, pConstantData); IV6Amd::scene(pD3DDevice, pConstantData); }
         else iv6rt::rays.constant(StartRegister, pConstantData, Count);
-        const auto hresult = pD3DDevice->SetPixelShaderConstantF(IN StartRegister, IN IV6Amd::scale.constants(1, StartRegister, pConstantData, Count), IN Count);
+        const auto hresult = pD3DDevice->SetPixelShaderConstantF(IN StartRegister, IN IV6Amd::scale.constants(1, StartRegister, iv6rt::haze.thin(StartRegister, pConstantData, Count), Count), IN Count);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);
         break;
@@ -1933,8 +1947,9 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         const auto& pSB = gpD3DStateBlocks[pHandle];
         assert(pSB != nullptr);
+        if (!gpD3DDevices.empty()) iv6rt::rays.lift(gpD3DDevices.begin()->second);
         const auto hresult = pSB->Apply();
-        if (!gpD3DDevices.empty()) IV6Amd::scale.applied(gpD3DDevices.begin()->second, pSB);
+        if (!gpD3DDevices.empty()) { IV6Amd::scale.applied(gpD3DDevices.begin()->second, pSB); IV6Amd::scale.reread(gpD3DDevices.begin()->second); }
         iv6rt::rays.stale = true;
         CHECK_HR(hresult);
         break;
@@ -2144,7 +2159,7 @@ void ProcessDeviceCommandQueue() {
       {
         GET_HND(pHandle);
         const auto& pPixelShader = gpD3DPixelShaders.lookup(pHandle);
-        iv6rt::rays.year.gone(pPixelShader); iv6rt::rays.lacquer.gone(pPixelShader);
+        iv6rt::rays.year.gone(pPixelShader); iv6rt::rays.lacquer.gone(pPixelShader); IV6Amd::fade.drop(pPixelShader);
         safeDestroy(pPixelShader, pHandle);
         gpD3DPixelShaders.erase(pHandle);
         break;
@@ -2237,7 +2252,7 @@ void ProcessDeviceCommandQueue() {
         GET_HND(pHandle);
         const auto& pTexture = (IDirect3DTexture9*) gpD3DResources.lookup(pHandle);
         IV6Amd::scale.forget(pTexture);
-        iv6rt::rays.hue.erase(pTexture);
+        iv6rt::rays.hue.erase(pTexture); iv6rt::rays.state.look.gone(pTexture);
         safeDestroy(pTexture, pHandle);
         gpD3DResources.erase(pHandle);
         break;
@@ -3005,10 +3020,12 @@ void ProcessDeviceCommandQueue() {
         PULL(DWORD, dwSize);
         PULL(DWORD, dwGetDataFlags);
         const auto& pQuery = gpD3DQuery[pHandle];
-        void* pData = NULL;
-        if (dwSize > 0) {
-          pData = new char[dwSize];
-        }
+        // D3D9 status-only polls take no destination. Most other reads fit on the stack.
+        alignas(16) unsigned char inlineQueryData[256];
+        std::unique_ptr<unsigned char[]> large;
+        if (dwSize > sizeof inlineQueryData) large.reset(new unsigned char[dwSize]);
+        void* pData = !dwSize ? nullptr : large ? large.get() : inlineQueryData;
+        if (pData) memset(pData, 0, dwSize);
         const auto hresult = pQuery->GetData(pData, dwSize, dwGetDataFlags);
         IV6Amd::scale.query(pQuery, hresult, pData, dwSize);
 
@@ -3016,13 +3033,11 @@ void ProcessDeviceCommandQueue() {
         c.send_data(hresult);
         if (SUCCEEDED(hresult) && dwSize > 0) {
           if (auto* blobPacketPtr = c.begin_data_blob(dwSize)) {
-            memcpy(blobPacketPtr, pData, dwSize);
+            // Retain the response shape expected by existing x86 clients.
+            if (hresult == S_OK) memcpy(blobPacketPtr, pData, dwSize);
+            else memset(blobPacketPtr, 0, dwSize);
             c.end_data_blob();
           }
-        }
-      
-        if (dwSize > 0) {
-          delete[]pData;
         }
         break;
       }

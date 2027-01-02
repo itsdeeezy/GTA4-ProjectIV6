@@ -293,26 +293,33 @@ float4 pageMarch(uint2 px,float3 v,out float range) {
 [numthreads(8,8,1)]
 void Clouds(uint3 id:SV_DispatchThreadID) {
     [branch]if(pageValid==0){IV6ProceduralClouds(id);return;}
-    uint2 px=min(id.xy,lowSize-1);
-    float3 dir=normalize(viewRay((float2(px)+.5)/float2(lowSize)));
-    float range;
-    float4 current=pageMarch(px,dir,range);
-    float4 x=QuadReadAcrossX(current),y=QuadReadAcrossY(current),d=QuadReadAcrossDiagonal(current);
-    if(any(id.xy>=lowSize))return;
-    if(reuse!=0&&dtSec>0&&dtSec<.12&&flashStrength<.01){
-        float2 velocity=eye.z+dir.z*range>cloudBase+cloudDepth()?shapeAir().zw:wind;
-        float3 ref=eye+dir*range-float3(velocity*dtSec,0);
-        float4 cp=mul(float4(ref,1),prevVP);
-        float2 uv=.5+float2(.5,-.5)*cp.xy/max(cp.w,.001);
-        if(cp.w>0&&all(abs(uv-.5)<.5-.5/float2(lowSize))){
-            float4 history=oldCloud.SampleLevel(linearClamp,uv,0);
-            float4 lower=min(min(current,x),min(y,d)),upper=max(max(current,x),max(y,d));
-            float4 ext=.21*(upper-lower)+float4(.009,.009,.009,.036);
-            float weight=(cheap!=0?.89:.74)*(1-smoothstep(.17,.48,abs(current.a-history.a)))*
-                         (1-smoothstep(.007,.056,length(eye-prevEye)/max(1.,range)));
-            if(current.a>.998&&lower.a>.97)weight=0;
-            if(all(isfinite(history)))current=lerp(current,clamp(history,lower-ext,upper+ext),weight);
+    // Half the size of the picture. A quarter of it is marched anew in every picture, the rest moves on with the wind and the camera.
+    const uint2 full=lowSize*2,px=id.xy;
+    if(any(px>=full))return;
+    const float3 dir=normalize(viewRay((float2(px)+.5)/float2(full)));
+    static const uint order[4]={0,3,1,2};
+    const bool mine=(px.x&1)+(px.y&1)*2==order[tick&3];
+    float4 history=0;bool known=false;
+    [branch]if(reuse!=0&&dtSec>0&&dtSec<.12&&flashStrength<.01){
+        float from,to,far=12000;if(cloudSegment(dir,from,to))far=min(from+.25*(to-from),20000);
+        const float2 velocity=eye.z+dir.z*far>cloudBase+cloudDepth()?shapeAir().zw:wind;
+        const float4 cp=mul(float4(eye+dir*far-float3(velocity*dtSec,0),1),prevVP);
+        const float2 uv=.5+float2(.5,-.5)*cp.xy/max(cp.w,.001);
+        [branch]if(cp.w>0&&all(abs(uv-.5)<.5-1/float2(full))){
+            // Taken with a sharp filter: a soft one would wash the edges out a little in every picture.
+            const float2 at=uv*float2(full),c=floor(at-.5)+.5,f=at-c;
+            const float2 w0=f*(-.5+f*(1-.5*f)),w1=1+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2-1.5*f)),w3=f*f*(-.5+.5*f),w12=w1+w2;
+            const float2 t0=(c-1)/full,t3=(c+2)/full,t12=(c+w2/w12)/full;
+            history=oldCloud.SampleLevel(linearClamp,float2(t12.x,t0.y),0)*w12.x*w0.y+oldCloud.SampleLevel(linearClamp,float2(t0.x,t12.y),0)*w0.x*w12.y+
+                oldCloud.SampleLevel(linearClamp,t12,0)*w12.x*w12.y+oldCloud.SampleLevel(linearClamp,float2(t3.x,t12.y),0)*w3.x*w12.y+oldCloud.SampleLevel(linearClamp,float2(t12.x,t3.y),0)*w12.x*w3.y;
+            history/=w12.x*w0.y+w0.x*w12.y+w12.x*w12.y+w3.x*w12.y+w12.x*w3.y;
+            known=all(isfinite(history))&&length(eye-prevEye)<60;history=float4(max(history.rgb,0),saturate(history.a));
         }
+    }
+    float4 current=history;
+    [branch]if(mine||!known){
+        float range;current=pageMarch(px,dir,range);
+        if(known)current=lerp(current,history,.70*(1-smoothstep(.17,.48,abs(current.a-history.a))));
     }
     cloudOut[px]=all(isfinite(current))?float4(max(0,current.rgb),saturate(current.a)):float4(0,0,0,1);
 }

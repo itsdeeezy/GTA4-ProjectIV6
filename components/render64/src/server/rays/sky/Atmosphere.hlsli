@@ -19,7 +19,7 @@ float3 atmSun(){
 float3 atmMoon(){
     // Exposure-adapted moonlight. A light opposite the sun is a full moon.
     float phase=saturate(.5-.5*dot(moonSun,moonDir));
-    return float3(.21,.285,.46)*saturate(night)*(.08+.92*phase);
+    return float3(.235,.285,.395)*saturate(night)*(.08+.92*phase);
 }
 struct AtmAir {
     float3 molecular;
@@ -29,7 +29,7 @@ struct AtmAir {
 AtmAir atmAir(float h){
     float3 density=exp(-float3(1.0/8.0,1.0/1.32,1.0/.255)*max(h,0.0));
     float aerosol=(.0046+.004*saturate(cover))*density.y;
-    float humid=(.083*saturate(rain)+.135*saturate(snow)+1.40*saturate(fog)*saturate(fog))*density.z;
+    float humid=(.083*saturate(rain)+.135*saturate(snow)+.20*saturate(fog)*saturate(fog))*density.z;
     float ozone=max(0.0,1.0-abs(h-25.0)/15.0);
     AtmAir m;
     m.molecular=atmRayleigh*density.x;

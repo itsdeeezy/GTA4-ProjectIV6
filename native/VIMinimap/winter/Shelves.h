@@ -64,7 +64,7 @@ static void drawShelves(IDirect3DDevice9* d){
  static int tried=-1;
  if(!coverage&&Brew::shelfCode&&tried!=life){
   tried=life;
-  HRESULT hr=d->CreatePixelShader((const DWORD*)Brew::shelfCode->GetBufferPointer(),&coverage);
+  HRESULT hr=Brew::snow(d,Brew::shelfCode->GetBufferPointer(),Brew::shelfCode->GetBufferSize(),&coverage);
   Log("shelf coverage shader ready %d",SUCCEEDED(hr));
  }
  if(coverage)d->SetPixelShader(coverage);

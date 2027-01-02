@@ -7,11 +7,12 @@
 // Our winter off again (or a fault in it): the numbers go back, and what a cheat had switched on comes back. Off: VIWinter.ini OnlyOurSnow = 0.
 // The same code in the official 5.1.2 and in the RTX build of 16 November. A version that looks different is left alone and named in the log.
 namespace Theirs {
-static BYTE *january=nullptr,*december=nullptr,*event_=nullptr;static void(__cdecl* toggle)()=nullptr;static bool looked=false,held=false,taken=false;static DWORD since=0;static volatile LONG turn=0;
+static BYTE *january=nullptr,*december=nullptr,*event_=nullptr;static void(__cdecl* toggle)()=nullptr;static bool looked=false,held=false,taken=false;static DWORD since=0;static volatile LONG turn=0;static bool year=false;      // year: our calendar says it is spring, summer or autumn - then there is no snow at all, whatever the clock of the PC says
 static bool asked(){
- if(Options::suppress>=0)return Options::suppress!=0;
- static int is=-1;if(is<0){const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";char gone[8];is=!GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)&&WinterAtStart(ini.c_str(),0)==1&&GetPrivateProfileIntA("Winter","OnlyOurSnow",1,ini.c_str())!=0;}
- return is==1;}
+ static int is=-1,only=0;if(is<0){const std::string ini=g_dir+"..\\VIWinter\\VIWinter.ini";char gone[8];const bool here=!GetEnvironmentVariableA("IV6_WINTER_OFF",gone,sizeof gone)&&GetPrivateProfileIntA("Winter","Enabled",0,ini.c_str());only=GetPrivateProfileIntA("Winter","OnlyOurSnow",1,ini.c_str())!=0;
+  year=here&&GetPrivateProfileIntA("Winter","Season",0,ini.c_str())>0;is=here&&only&&(year||WinterAtStart(ini.c_str(),0)==1);}
+ if(year)return only!=0;                                                         // the year is ours: in summer the script says "no winter", and that must not let theirs in
+ return Options::suppress>=0?Options::suppress!=0:is==1;}
 static void look(){
  looked=true;typedef BOOL(WINAPI* Mods)(HANDLE,HMODULE*,DWORD,DWORD*);const auto list=(Mods)GetProcAddress(GetModuleHandleA("kernel32.dll"),"K32EnumProcessModules");static HMODULE m[1024];DWORD n=0;if(!list||!list(GetCurrentProcess(),m,sizeof m,&n))return;
  BYTE *is=nullptr,*at=nullptr;for(DWORD i=0;i<std::min<DWORD>(n/sizeof(HMODULE),1024)&&!at;i++){is=(BYTE*)GetProcAddress(m[i],"IsSnowEnabled");toggle=(void(__cdecl*)())GetProcAddress(m[i],"ToggleSnow");if(is&&toggle)at=(BYTE*)m[i];}
@@ -31,7 +32,7 @@ static void put(BYTE* p,BYTE v){DWORD was=0;if(!VirtualProtect(p,1,PAGE_EXECUTE_
 static void hold(bool on){put(january,on?0:2);put(december,on?127:30);held=on;since=GetTickCount();Log(on?"FusionFix's own winter (30 Dec - 2 Jan) stays away while ours is on, for this session only":"FusionFix's own winter follows its date again");}
 // render thread, every Present
 static void watch(){
- const bool on=asked()&&!dead&&T_off<.5f;if(on&&!looked)look();if(!january)return;if(on!=held)hold(on);
+ const bool on=asked()&&(year||!dead&&T_off<.5f);if(on&&!looked)look();if(!january)return;if(on!=held)hold(on);
  if(on?*event_==2&&GetTickCount()-since>3000:taken&&*event_==0)InterlockedExchange(&turn,1);      // three seconds: it ends a dated one by itself
 }
 static void tick(){static UINT n=0;if(n++&63)return;__try{watch();}__except(EXCEPTION_EXECUTE_HANDLER){january=nullptr;Log("FusionFix's own winter: fault, left alone");}}

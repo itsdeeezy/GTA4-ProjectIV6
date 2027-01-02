@@ -10,7 +10,8 @@ namespace iv6rt {
 struct Gen {
  static constexpr UINT MOST=3;
  FILE* log=nullptr;NVSDK_NGX_Parameter *caps=nullptr,*par[FLIGHT][MOST]{};NVSDK_NGX_Handle* made=nullptr;UINT most=0,w=0,h=0,ow=0,oh=0;
- bool no(const char* s,NVSDK_NGX_Result r){if(log){fprintf(log,"DLSS frame generation: %s 0x%08x\n",s,(unsigned)r);fflush(log);}close();return false;}
+ bool report(const char* s,NVSDK_NGX_Result r){if(log){fprintf(log,"DLSS frame generation: %s 0x%08x\n",s,(unsigned)r);fflush(log);}return false;}
+ bool no(const char* s,NVSDK_NGX_Result r){report(s,r);close();return false;}
  // NGX is already running (Sr has started it).
  bool init(ID3D12GraphicsCommandList4* cmd,UINT W,UINT H,UINT OW,UINT OH,FILE* file){
   log=file;w=W;h=H;ow=OW;oh=OH;auto r=NVSDK_NGX_D3D12_GetCapabilityParameters(&caps);if(NVSDK_NGX_FAILED(r)||!caps)return no("no answer",r);
@@ -45,7 +46,10 @@ struct Gen {
   #endif
   for(UINT i=0;i<n;i++){
    NVSDK_NGX_D3D12_DLSSG_Eval_Params e{};e.pBackbuffer=picture;e.pDepth=depth;e.pMVecs=motion;e.pOutputInterpFrame=out[i];o.multiFrameIndex=i+1;
-   const auto r=NGX_D3D12_EVALUATE_DLSSG(cmd,made,par[f.slot][i],&e,&o);if(NVSDK_NGX_FAILED(r))return no("picture failed",r);
+   const auto r=NGX_D3D12_EVALUATE_DLSSG(cmd,made,par[f.slot][i],&e,&o);
+   // Other slots and preceding evaluations in this list can still refer to the
+   // feature. Dlss::work disables extras and ~Dlss drains before gen.close().
+   if(NVSDK_NGX_FAILED(r))return report("picture failed",r);
   }
   return true;
  }

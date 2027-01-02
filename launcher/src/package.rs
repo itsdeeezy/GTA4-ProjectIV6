@@ -17,8 +17,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 pub const NAME: &str = "Project IV6 1.6.zip";
 const BASE: &str =
     "https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/data-1.6.0/IV6-1.6.zip";
-pub(crate) const SHA: &str = "ef707211680e986b152a10554f16b1cd02159d5be0aa1907fd2deb1c2d266111";
-const SIZES: [u64; 3] = [2_000_000_000, 2_000_000_000, 1_834_546_154];
+pub(crate) const SHA: &str = "7e75d962a8f039c57b5f95ae1a29766bc6b005af783b46ceaffe823c6fe15cec";
+const SIZES: [u64; 3] = [2_000_000_000, 2_000_000_000, 1_835_031_107];
 pub(crate) const TOTAL: u64 = SIZES[0] + SIZES[1] + SIZES[2];
 pub(crate) type Progress<'a> = &'a dyn Fn(u32, &str);
 
@@ -433,7 +433,7 @@ mod tests {
             &cancel
         )
         .is_err());
-        assert_eq!(TOTAL, 5_834_546_154);
+        assert_eq!(TOTAL, 5_835_031_107);
     }
 
     #[test]

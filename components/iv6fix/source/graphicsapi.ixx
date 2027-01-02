@@ -38,6 +38,9 @@ export void InstallGraphicsApi()
         // The player's choice as stored: State() tells why another API runs
         int32_t wanted = 0;
         asi_settings::detail::ParseInt(plugin.Wanted("MAIN.GraphicsAPI"), wanted);
+        std::error_code ec;      // Project IV6 brings its own renderer (DirectX 12): another one under it would stand in its way
+        if (std::filesystem::exists(L"0_iv6_render64.asi", ec))
+            wanted = 0;
         options.api = static_cast<FusionFixGraphicsApi::Api>(std::clamp(wanted, 0, 2));
         if (!plugin.CfgPath().empty())
         {

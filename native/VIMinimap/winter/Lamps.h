@@ -24,8 +24,8 @@ static const char* const read=R"(
  // Many lamps on one place (a terrace with a wreath on every post) must not burn the snow out: the sum levels off below white, the relief is
  // laid over it afterwards and stays whole, and as for an eye that has got used to lamp light a fifth of its colour goes.
  // A street lamp gives snow three to six times of what it can show: with a steep curve its whole pool lay on the flat top, one yellow sheet of 237 without grain and with a hard rim
- // (Snow1326 n_front). Now it rises slowly over the whole pool, to three quarters at most, and what is bright loses half its colour: warm, not yellow.
- float3 lampKnee(float3 c){float l=dot(c,float3(.3,.55,.15)),q=max(l/max(lampForm,.05),0);return lerp(c,l,lerp(.62,.78,saturate(q*.5)))*(.86/(1+q));}      // two thirds of the colour goes: with a fifth the street under sodium lamps (1 .61 .14) was brown earth (Snow1570 s48)
+ // (Snow1326 n_front). Where a hundred signs shine together (Star Junction) snow stood at 205, as by day: the top is a third lower now, one lamp in a dark street nearly the same. It rises slowly over the whole pool, to three quarters at most, and what is bright loses half its colour: warm, not yellow.
+ float3 lampKnee(float3 c){float l=dot(c,float3(.3,.55,.15)),q=max(l/max(lampForm,.05),0);return lerp(c,l,lerp(.62,.78,saturate(q*.5)))*(.68/(1+1.2*q));}      // two thirds of the colour goes: with a fifth the street under sodium lamps (1 .61 .14) was brown earth (Snow1570 s48)
  // One night for all snow, whatever it lies on (street, car, bench, ledge, roof, branch): what the clouds give back of the city, and the lamps. sun = how far it faces the key light, gain = strength at this height.
  // lampAt.z = how much of the evening sky is still light. The lamps burn from half past five, the sky goes dark an hour later: until then snow has .8 of its
  // brightness (the haze has .86, Flakes.h). Before, it dropped to the colour of midnight at once and lay as dark as the walls under a light grey sky.

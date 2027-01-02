@@ -262,6 +262,11 @@ public partial class VIWinter : GTA.Script
             if(own && type!=s.kind)Log("Snow tyre "+type+" vehicle "+s.id);
             s.kind=type; s.poll=own?.65f:2.5f;
         }
+        // A repair or cutscene can move a grounded car between ticks.
+        // Give control back with stock grip and a fresh suspension sample.
+        if(own && (!Player.CanControlCharacter || Game.Paused || !drivingOwn)){
+            s.Lift();TyreGrip(s,1f);return;
+        }
         bool affect=tyreEnabled && !tyreMission && (own || s.allow);
         if(!affect)TyreGrip(s,1f);
         if(!Function.Call<bool>("IS_VEHICLE_ON_ALL_WHEELS",v.id)){s.Lift();TyreGrip(s,1f);return;}
@@ -275,7 +280,10 @@ public partial class VIWinter : GTA.Script
         Vector3 move=o-s.origin;
         float dist=move.Length();
         bool reset=!s.planted || span>.3f || dist>Math.Min(7.5f,span*85f+.25f) || Vector3.Dot(f,s.forward)<.68f;
-        if(reset)s.Lift();
+        if(reset){
+            s.Lift();
+            if(own){TyreGrip(s,1f);affect=false;}
+        }
         else if(!own && dist<span*.08f)s.idle=.58f;
         float yaw=reset?0:Vector3.Dot(f-s.forward,r)/span;
         Vector3 vel=reset?new Vector3():move*(1f/span);

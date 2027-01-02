@@ -17,7 +17,8 @@ struct WeatherPage {
  float waves[WAVES*WAVES];                         // m above the level, [ix*100+iy], as the game has it
  unsigned char foam[WAVES*WAVES];
  float month,season;                               // 0..12 (0 = the first of January), 0 winter all year, 1 the living year, 2 to 4 a fixed season
- float drift;                                      // 1 = falling leaves, petals, fireflies
+ float drift,inside;                                      // drift: 1 = falling leaves, petals, fireflies; inside: 1 the player is in a building, 2 in the open, 0 not known
+ float dull;                                             // 0..1: how much of its cold green film the game lays over the city (its cloudy, rainy and foggy weathers)
 };
 constexpr DWORD WEATHER_MAGIC=0x31573649;      // Local\IV6Weather_<process of the game>
 }

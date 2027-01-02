@@ -8,7 +8,7 @@ namespace IV6.Audio {
         void Reset();
     }
 
-    // A single caller on the game thread. Invalid telemetry discards pending buffers.
+    // Serialized writes, with optional refill between game ticks. Invalid telemetry discards pending buffers.
     // No native callback threads, no system volume changes, no edits to GTA sound banks.
     public sealed class Output : IDisposable {
         // Hold four blocks under normal load. If a long frame drains playback,
@@ -22,7 +22,21 @@ namespace IV6.Audio {
         readonly short[] pcm=new short[Frames];
         readonly IQueue queue;
         bool running,failed;
-        int index;
+        int index, lastSubmit, lastDepth;
+        // An empty queue at a buffer boundary need not mean a dropout.
+        // Allow a full block of timer uncertainty beyond the last known depth.
+        internal static bool Resume(int now,int submitted,int depth) {
+            return depth>0 && unchecked((uint)(now-submitted))>(depth+1)*BlockMs;
+        }
+        internal static void Soften(short[] samples) {
+            // Four milliseconds at 48 kHz. Leave the rest of the block, mixer
+            // phase, queue length, and exhaust event timing unchanged.
+            const int end=191;
+            for(int i=0;i<end;i++) {
+                float t=i/(float)end;
+                samples[i]=(short)(samples[i]*t*t*(3f-2f*t));
+            }
+        }
         // Estimate buffered latency for the block containing a new exhaust transient.
         public int EffectDelay {get;private set;}
         public Output(IQueue instance) {queue=instance;}
@@ -63,7 +77,29 @@ namespace IV6.Audio {
                     }
                 }
                 lastTick=now;
-                for(int n=pending;n<target && queue.Ready(index);n++) {
+                return Fill(feed,now,pending,target);
+            } catch(Exception){ Dispose();return false; }
+        }
+        // The owner serializes this and Tick with the same guard. Only the game
+        // thread can supply telemetry, switch vehicles or begin playback.
+        // Keep the tail within 200 ms of the last reading, even on a long stall.
+        internal bool Refill(RecordedFeed feed,int now) {
+            if(failed)return false;
+            uint age=unchecked((uint)(now-lastTick));
+            if(!running || age<30 || age>155)return true;
+            try {
+                int pending=0;
+                for(int j=0;j<Count;j++)if(!queue.Ready(j))pending++;
+                // Preserve a short queue for normal driving. Only extend a deep queue
+                // by its one partial block after an actual long frame.
+                if(age>=110 && target>=8)
+                    return Fill(feed,now,pending,(200-(int)age)/BlockMs);
+                if(pending>2 || age>120)return true;
+                return Fill(feed,now,pending,4);
+            }catch(Exception){ Dispose();return false; }
+        }
+        bool Fill(RecordedFeed feed,int now,int pending,int goal){
+                for(int n=pending;n<goal && queue.Ready(index);n++) {
                     int before=feed.Pops;
                     if(!feed.Read(mix,now)) {
                         queue.Reset();
@@ -77,12 +113,13 @@ namespace IV6.Audio {
                     }
                     // Master gain and peak limiting already applied by RecordedFeed.
                     for(int i=0;i<Frames;i++)pcm[i]=(short)(32767*mix[i]);
+                    if(n==0 && running && Resume(now,lastSubmit,lastDepth))Soften(pcm);
                     queue.Play(index,pcm);
+                    lastSubmit=now;lastDepth=n+1;
                     index=(index+1)%Count;
                     running=true;
                 }
                 return true;
-            } catch(Exception){ Dispose();return false; }
         }
         public void Dispose() {
             if(failed)return;

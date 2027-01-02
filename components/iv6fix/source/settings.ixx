@@ -2518,9 +2518,13 @@ public:
                 IV6Fsr::Write(L"FSRMode", 4, value);
                 SettingsPlugin().Refresh("MISC.Antialiasing");
             });
-            RegisterPreference("PREF_IV6_FRAMEGEN", IV6Fsr::Generation, [](int32_t value) { IV6Fsr::Write(L"FSRFrameGeneration", 1, value); });
+            RegisterPreference("PREF_IV6_FRAMEGEN", IV6Fsr::Generation, [](int32_t value) { IV6Fsr::Write(L"FSRFrameGeneration", 3, value); });
             RegisterPreference("PREF_IV6_UPSCALER", IV6Fsr::Upscaler, [](int32_t value) { IV6Fsr::Write(L"Upscaler", 1, value); });
-            RegisterPreference("PREF_IV6_RAYS", IV6Fsr::Rays, [](int32_t value) { IV6Fsr::Write(L"RayTracing", 2, value); });
+            RegisterPreference("PREF_IV6_RAYS", IV6Fsr::Rays, [](int32_t value) { IV6Fsr::Write(L"RayTracing", 3, value); });
+            RegisterPreference("PREF_IV6_FILTER", IV6Fsr::Filter, [](int32_t value) { IV6Fsr::Write(L"TextureFilter", 4, value); });
+            RegisterPreference("PREF_IV6_PRESET", IV6Fsr::Preset, [](int32_t value) { if (value != IV6Fsr::preset) IV6Fsr::Apply(value); });
+            // "Custom" is what the player's own choices are called, not something to pick
+            SetAvailability("PREF_IV6_PRESET", [](int32_t value) -> bool { return value != 0 || IV6Fsr::preset == 0; });
         }
 
         // The graphics API is MAIN.GraphicsAPI, applied by the plugin at its init (graphicsapi.ixx,
@@ -2549,7 +2553,8 @@ public:
         if (!IV6Fsr::Changed())
             return;
         IV6Fsr::mode = IV6Fsr::Read(L"FSRMode", 4);
-        for (auto& [id, value] : { std::pair{ IV6Fsr::Mode, IV6Fsr::mode.load() }, std::pair{ IV6Fsr::Generation, IV6Fsr::Read(L"FSRFrameGeneration", 1) }, std::pair{ IV6Fsr::Upscaler, IV6Fsr::Read(L"Upscaler", 1) }, std::pair{ IV6Fsr::Rays, IV6Fsr::Read(L"RayTracing", 2) } })
+        IV6Fsr::preset = IV6Fsr::FindPreset();
+        for (auto& [id, value] : { std::pair{ IV6Fsr::Preset, IV6Fsr::preset.load() }, std::pair{ IV6Fsr::Filter, IV6Fsr::Read(L"TextureFilter", 4, 4) }, std::pair{ IV6Fsr::Mode, IV6Fsr::mode.load() }, std::pair{ IV6Fsr::Generation, IV6Fsr::Read(L"FSRFrameGeneration", 3) }, std::pair{ IV6Fsr::Upscaler, IV6Fsr::Read(L"Upscaler", 1) }, std::pair{ IV6Fsr::Rays, IV6Fsr::Read(L"RayTracing", 3) } })
             if (SettingsPlugin().Int(id) != value)
                 SettingsPlugin().Set(id, std::to_string(value));
     }
@@ -2656,13 +2661,16 @@ public:
                 SetOptionScaler(screen, "MO_SHADOWDEN", 5);
             RemoveOption(screen, "MO_DOF", "PREF_DOF");
             AddSetting(screen, "FRAMELIMIT.FpsLimitPreset", "MO_ANALYZER");
-            AddSetting(screen, "MAIN.GraphicsAPI", "MO_ANALYZER");
+            if (!IV6Fsr::Present())       // Project IV6 draws the game itself, with Vulkan and DirectX 12 together: nothing to choose
+                AddSetting(screen, "MAIN.GraphicsAPI", "MO_ANALYZER");
             if (IV6Fsr::Present())
             {
+                AddSetting(screen, IV6Fsr::Preset, "MO_ANALYZER");
                 AddSetting(screen, IV6Fsr::Mode, "MO_ANALYZER");
                 AddSetting(screen, IV6Fsr::Upscaler, "MO_ANALYZER");
                 AddSetting(screen, IV6Fsr::Generation, "MO_ANALYZER");
                 AddSetting(screen, IV6Fsr::Rays, "MO_ANALYZER");
+                AddSetting(screen, IV6Fsr::Filter, "MO_ANALYZER");
             }
             auto advanced = AddPage(screen, "@ff.page.advanced", "MO_ANALYZER", true);
             AddSetting(advanced, "MAIN.Definition");

@@ -101,7 +101,7 @@ fn info(c: &Config) -> Value {
         None
     };
     let ok = ver.as_deref() == Some(game::REQUIRED) && game::complete(root);
-    json!({"config":c,"version":ver,"valid":ok,"steam":game::steam(root),"rtx":rtx::info(root),"status":install::status(root),"saved":install::settings(root),"pack":install::pack(root),"current":updates::MOD,"free":if root.is_absolute(){game::free(root)/1000000000}else{0},"backups":backup::list(&c.backup_folder()),"backupFolder":c.backup_folder(),"discord":discord::available().then_some(!c.hide_discord),"archiveOk":c.archive.metadata().map(|m|m.len()==package::TOTAL).unwrap_or(false)})
+    json!({"config":c,"version":ver,"valid":ok,"steam":game::steam(root),"rtx":rtx::info(root),"status":install::status(root),"saved":install::settings(root),"graphics":settings::presets(root).unwrap_or_default(),"pack":install::pack(root),"current":updates::MOD,"free":if root.is_absolute(){game::free(root)/1000000000}else{0},"backups":backup::list(&c.backup_folder()),"backupFolder":c.backup_folder(),"discord":discord::available().then_some(!c.hide_discord),"archiveOk":c.archive.metadata().map(|m|m.len()==package::TOTAL).unwrap_or(false)})
 }
 /// Everything from an empty folder to a finished setup. The downloads come first and can be
 /// paused. Nothing in the game changes before they are complete and checked.
@@ -424,7 +424,12 @@ fn app() -> Result<()> {
                                 });
                             }
                         }
-                        "options" => send(&proxy, json!({"options":settings::list(&cfg.root)?})),
+                        "options" => send(&proxy, json!({"options":settings::list(&cfg.root)?,"presets":settings::presets(&cfg.root)?})),
+                        "graphics" => {
+                            let index = v["preset"].as_u64().and_then(|n| n.try_into().ok()).context("Choose a preset")?;
+                            settings::use_preset(&cfg.root, index)?;
+                            send(&proxy, json!({"options":settings::list(&cfg.root)?,"presets":settings::presets(&cfg.root)?,"applied":index}));
+                        }
                         "toggle" => {
                             let id = v["id"].as_str().context("Choose a setting")?;
                             let value = match &v["on"] {
@@ -432,7 +437,7 @@ fn app() -> Result<()> {
                                 n => n.as_u64().and_then(|n| n.try_into().ok()).context("Invalid value")?,
                             };
                             settings::set(&cfg.root, id, value)?;
-                            send(&proxy, json!({"changed":id,"value":value}));
+                            send(&proxy, json!({"changed":id,"value":value,"presets":settings::presets(&cfg.root)?}));
                         }
 
                         "presence" => {

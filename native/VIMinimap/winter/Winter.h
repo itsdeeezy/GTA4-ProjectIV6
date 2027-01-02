@@ -758,7 +758,11 @@ static bool program(IDirect3DDevice9* dev){
   if(any(abs(at-.5)>.5))return 1;
   return saturate((1.1+.012*q.w-(z-q.w))*2.5);
  }
- float4 main(float4 tint:COLOR0,float2 uv:TEXCOORD0,float3 world:TEXCOORD1,float2 pixel:VPOS):COLOR0{
+ // What lies here now, for the rays of the 64-bit renderer (COLOR1 to 3: own colour, direction, shine; kept only where it asks for them). Without it they took the snow for the asphalt below it.
+ struct So{float4 a:COLOR0,b:COLOR1,c:COLOR2,d:COLOR3;};
+ static float3 gbN=float3(0,0,1);static float gbA=.95,gbK=1,gbW=0;
+ So snowSo(float4 o){So q;float k=o.a*gbK;q.a=o;q.b=float4(float3(.935,.945,.957)*clamp(gbA,.25,1)*(1-.55*gbW),k);q.c=float4(gbN*.5+.5,k);q.d=float4(.02+.6*gbW,.10+.6*gbW,.502,k);return q;}
+ float4 snowShade(float4 tint,float2 uv,float3 world,float2 pixel){
   bool carLayer=style.x==7&&uv.x>1499;
   if(carLayer)uv.x-=1500;
   float4 s=tex2D(surface,uv);
@@ -775,13 +779,14 @@ static bool program(IDirect3DDevice9* dev){
    float3 light=pow(saturate(tint.rgb),1.65)*(glow+hot*1.14)+hot*(.16+.16*landmark);
    return float4(light,tint.a*saturate(2-2*q)*exp2(-.010*d));
   }
-  float3 norm=0;float relief=0;
+  float3 norm=0;float relief=0;gbK=0;
   if(style.x==2||style.x==7){
    // The legacy non-indexed overlay can include a vertical lip. Its
    // z derivative changes sign around zero at world-coordinate precision.
    float3 face=cross(ddx(world),ddy(world));
    norm=face*rsqrt(max(dot(face,face),1.e-20));
    norm*=(abs(norm.z)<.16?dot(norm,-v):norm.z)<0?-1:1;
+   gbN=norm;gbK=1;
    // Lock sparkle to its support and fade high frequencies beyond pixel resolution.
    float2 grainUV=carLayer?uv*float2(390,840):world.xy*143;
    float frequency=max(length(ddx(grainUV)),length(ddy(grainUV)));
@@ -876,7 +881,7 @@ static bool program(IDirect3DDevice9* dev){
     float4 lamp=0;if(style.x==2){lamp=snowLamp(world,norm,lampGain.x*exp2(-max(0,world.z-lampGain.y-5)*.16),night);
      // The corners carry .44 for the night, twice what the street has: a ledge without a lamp must not glow over the road below it.
      c.rgb*=lerp(1,snowNight(.5+.5*norm.z,saturate(dot(norm,float3(-.34,.46,.82))))*(1/.44),night);}
-    if(style.x==2)c.rgb*=sunlit(world,norm).rgb*lerp(1+sunShade.w,1,night);
+    if(style.x==2)c.rgb=lerp(snowTop(c.rgb*sunlit(world,norm).rgb*(1+sunShade.w)*snowTurn(norm)),c.rgb*sunlit(world,norm).rgb,night);
     c.rgb*=1+response*(1-lamp.w)*clamp(luma-(.4-.24*night),-.23,.65);
     c.rgb+=bounce*(.16+.34*night)*(1-lamp.w)+lamp.rgb*lamp.w*.86;
     c.rgb=lerp(fog,c.rgb,lerp(1,trans,style.x==7?.31:.53));
@@ -925,6 +930,8 @@ static bool program(IDirect3DDevice9* dev){
    clip(c.a-.001);
   }
   return c;
+ }
+ So main(float4 tint:COLOR0,float2 uv:TEXCOORD0,float3 world:TEXCOORD1,float2 pixel:VPOS){return snowSo(snowShade(tint,uv,world,pixel));
  })";
  // Specialize uniform branches once. No deferred texture reads in the particle passes.
  for(int i=0;i<=8;i++){
@@ -935,7 +942,7 @@ static bool program(IDirect3DDevice9* dev){
   HRESULT hr=cc(src,strlen(src),"winter",nullptr,nullptr,"main",i?"ps_3_0":"vs_3_0",0,0,&code,&err);
   if(FAILED(hr)){Log("winter shader: %s",err?(const char*)err->GetBufferPointer():"compile error");if(err)err->Release();return false;}
   if(err)err->Release();
-  auto bytes=(const DWORD*)code->GetBufferPointer();hr=i?dev->CreatePixelShader(bytes,&ps[i-1]):dev->CreateVertexShader(bytes,&vs);code->Release();
+  auto bytes=(const DWORD*)code->GetBufferPointer();hr=i==3||i==8?Brew::snow(dev,bytes,code->GetBufferSize(),&ps[i-1]):i?dev->CreatePixelShader(bytes,&ps[i-1]):dev->CreateVertexShader(bytes,&vs);code->Release();
   if(FAILED(hr))return false;
  }
  FreeLibrary(lib);return true;
@@ -1460,7 +1467,7 @@ static void WinterReset(){
  if(Frost::depth){Frost::depth->Release();Frost::depth=nullptr;}Frost::publishEye(nullptr);
  if(Frost::lighting){Frost::lighting->Release();Frost::lighting=nullptr;}if(Frost::between){Frost::between->Release();Frost::between=nullptr;}
  Frost::FogProbe::lose();Frost::Storm::reset();Frost::People::lost();Frost::NpcLive::lost();Frost::HairShow::lost();Frost::NpcRtx::lost();
- Frost::SceneFocus::lose();Frost::SceneDepth::lose();Frost::NpcLitShow::lost();
+ Frost::SceneFocus::lose();Frost::SceneDepth::lose();NitroLose();Frost::NpcLitShow::lost();
 }
 // Where a fault in our drawing happened: without it the line "render fault" said nothing about its cause.
 extern "C" IMAGE_DOS_HEADER __ImageBase;
@@ -1516,7 +1523,7 @@ static void WinterView(IDirect3DDevice9* d){
  D3DSURFACE_DESC sd={};s->GetDesc(&sd);
  if(sd.Width<g_bbW||sd.Height<g_bbH){s->Release();return;}
  if(amd){
-  if(depth)depth->Release();depth=s;AmdScene::bareAt=g_presents;publishEye(candidate);SceneDepth::look(d);
+  if(depth)depth->Release();depth=s;AmdScene::bareAt=g_presents;/* without snow too: the rounding of whatever was drawn first went into every pixel's motion, and no edge in the city came out smooth */Steady::good=false;if(T_steady>.5f)Steady::make(candidate);Steady::tell();publishEye(candidate);SceneDepth::look(d);
   return;
  }
  if(quiet){
@@ -1565,7 +1572,7 @@ static void WinterHud(IDirect3DDevice9* d){
   if(sampled<0||UINT(g_presents-sampled)>1){PassLog::fail(PassLog::View);return;}
   std::lock_guard<std::mutex> lock(m);
   if((tx.cam-eye).len()>.012f||tx.dir.dot(dir)<.99999f){PassLog::fail(PassLog::View);return;}
-  ++hold;
+  ++hold;AmdScene::heldView=g_presents;
  }else{
   std::lock_guard<std::mutex> lock(m);eye=tx.cam;dir=tx.dir;
  }

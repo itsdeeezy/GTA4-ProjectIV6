@@ -136,6 +136,7 @@ public class VIOptions : Script
         R("Busted takes the cash you carry", hud, null, "BustedCash"); R("Sleeping (saving) clears the heat", hud, null, "SleepClears");
         H("POLICE");
         R("Stun guns", ex, "PoliceForce", "StunGuns"); R("Arrests", ex, "PoliceForce", "PoliceArrests");
+        R("Vehicle arrests (tap Space or A)", ex, "PoliceForce", "VehicleArrests");
         H("HUD");
         R("Money and ammo", hud, null, "MoneyAmmo"); R("Weapon fades when not in use", hud, null, "AmmoFade"); R("Sprint bar", hud, null, "Stamina"); R("Radio card", ex, "Radio", "RadioCard");
         // (1210) the radio strip and the game's own top-right HUD: one row each (VIRadio / VIHud read their ini again within 2 s)
@@ -469,7 +470,7 @@ public class VIOptions : Script
         W("Shovellers","Shovelling",true);
         W("SnowballFights","Snowball fights");
         W("Performance");
-        W("@preset","Preset","High","Low Medium High");
+        W("@preset","Snow preset","High","Low Medium High");
         W("Quality","Snow detail","1","0.35 0.55 0.8 1 1.3","%");
         W("DetailDistance","View distance","1","0 1 1.5 2 2.5 3","x");
         W("FlakeCount","Flake detail","1","0 0.35 0.65 1 1.25","%");
@@ -481,11 +482,15 @@ public class VIOptions : Script
         W("FSRFrameGeneration","Frame generation","0","0 1 2 3","Off|2x|3x|4x");
         W("Upscaler","Upscaler","0","0 1","AMD FSR|NVIDIA DLSS");
         W("RayTracing","Ray tracing","0","0 1 2 3","Off|Lamp shadows|Full|Path tracing");
+        W("TextureFilter","Texture filtering","4","0 1 2 3 4","Game default|2x|4x|8x|16x");
+        W("Sharpness","DLSS sharpness","3","0 1 2 3 4 5","Off|Low|Medium|Standard|High|Maximum");
+        W("ClearDistance","Clear distant buildings","1","0 1","Off|On");
+        W("RayEdges","Smooth edges with rays","1","0 1","Off|On");
         W("CarPaint","Real car paint","1","0 1","Off|On");
         W("Sky","Real sky and clouds","0","0 1","Off|On");
         W("LocalWeather","New York weather","1","0 1","Off|On");
         W("WindForces","Wind pushes cars and boats","1","0 1","Off|On");
-        W("LivingWater","Living Water","1","0 1","Off|On");
+        W("LivingWater","Living Water (moving waves)","0","0 1","Off|On");
         W("RtxFogGrid","RTX fog grid","8","0 4 8 12 16","Default|4|8|12|16",true);
         W("RtxCard","RTX graphics card","0","0 12 8","Full|12 GB|8 GB");
         W("RtxRays","RTX light rays","0.6","0 0.75 0.6","As in Remix|75%|60%");
@@ -517,7 +522,7 @@ public class VIOptions : Script
             foreach(Row g in groups)if(g.Label=="Windows and rooms")g.Label="Windows";
         }
         if(!File.Exists(Path.Combine(dir,@"VIWinter\rooms.dds")))Hide("WindowRooms");
-        if(!ShowFsr(dir,GetModuleHandleW("a_gta4-rtx.asi")!=IntPtr.Zero))Hide("FSRMode","FSRFrameGeneration","Upscaler","RayTracing","CarPaint","Sky","Drift");
+        if(!ShowFsr(dir,GetModuleHandleW("a_gta4-rtx.asi")!=IntPtr.Zero))Hide("FSRMode","FSRFrameGeneration","Upscaler","RayTracing","TextureFilter","Sharpness","ClearDistance","RayEdges","CarPaint","Sky","Drift");
         if(!File.Exists(Path.Combine(dir,"LivingWater.asi"))||GetModuleHandleW("a_gta4-rtx.asi")!=IntPtr.Zero)Hide("LocalWeather","WindForces","LivingWater");
         if(!File.Exists(Path.Combine(dir,@"VIWinter\VIHeads.exe")))Hide("BetterPeople","BetterHeads","BetterClothes","BetterHair","HairPhysics","FaceTame","HeadWay","Mouth","PeopleNear","PeopleNearRtx");
     }
@@ -643,10 +648,10 @@ public class VIOptions : Script
         if(group!=null&&group.Label=="Windows and rooms"&&vis[sel].Label.EndsWith("(FF)"))return "FusionFix only   Requires RealWindows";
         if(vis[sel]==master)return "Flat snow, trees, rink and ads need a restart";
         if(vis[sel].Key=="Christmas")return "Holiday ads change after restart";
-        if(vis[sel].Key=="Season")return "Living year: New York from snow to summer   Trees and streets follow at the next start";
+        if(vis[sel].Key=="Season")return "Living year: starts with winter, then spring, summer, autumn   A new season comes with the next start";
         if(vis[sel].Key=="Drift")return "Leaves in autumn, petals in April, fireflies in June   Needs ray tracing and a season other than winter";
         if(vis[sel].Key=="SeasonDays")return "91 = the real calendar   Winter begins in December and its snow keeps growing";
-        if(vis[sel].Key=="FSRMode")return "Native AA smooths edges   The others draw smaller for more fps";
+        if(vis[sel].Key=="FSRMode")return "Native AA smooths edges, always on with ray tracing   The others draw smaller for more fps";
         if(vis[sel].Key=="FSRFrameGeneration")return "3x and 4x need DLSS and a GeForce RTX 50, other cards make 2x";
         if(vis[sel].Key=="Upscaler")return "DLSS is sharper   Needs a GeForce RTX card, else FSR does the work";
         if(vis[sel].Key=="RayTracing")return "Full: neon and lit walls light the street too   Needs a ray tracing card";

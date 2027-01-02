@@ -1,4 +1,4 @@
-﻿// VI HUD for GTA IV (ScriptHookDotNet script): a GTA VI style wanted system and top-right HUD.
+// VI HUD for GTA IV (ScriptHookDotNet script): a GTA VI style wanted system and top-right HUD.
 //   - wanted stars with four states: WHITE while police see you, FLASHING once they lost sight but still chase,
 //     HOLLOW when a crime was reported and nobody has seen you yet, RED once you have shaken them (search only)
 //   - "what the police know" tells under the stars (camera, gun, outfit, face, plate) and the wanted box on the left
@@ -6,7 +6,7 @@
 //   - the minimap tinted blue / red-blue / red by the wanted state
 //   - witnesses: a crime no cop saw is only reported after a witness phoned it in (12-20 s) - stop them and nothing happens
 //   - surrender: hold E near a cop who can see you
-//   - stamina bar with a green edge glow when you are nearly out of breath
+//   - stamina bar with a soft edge fade when you are nearly out of breath
 // Files: scripts\VIHud.cs (+ optional VIHud.ini), update\pc\textures\vihud.wtd. Rules after Geckomacabre's "GTA VI-Inspired HUD" (GTA V).
 using System;
 using System.IO;
@@ -691,8 +691,16 @@ public class VIHud : Script
         return best;
     }
 
+    // The arrest contest shares the sprint bar and its normal refill delay.
+    float UseStamina(float cost)
+    {
+        if (!Enabled || !Stamina) return 1f;
+        if (cost>0f) { stamina=Clamp01(stamina-cost); lastSprint=now; }
+        return stamina;
+    }
     public VIHud()
     {
+        AppDomain.CurrentDomain.SetData("VI.UseStamina",new Func<float,float>(UseStamina));
         AppDomain.CurrentDomain.SetData("VI.CounterCredit",new Action<int>(CounterCredit));
         AppDomain.CurrentDomain.SetData("VI.DealerPaid",new Action<string,string,int>(QueuePayment));
         gameDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -981,7 +989,7 @@ public class VIHud : Script
         if (!StockHud) AimAids(pl, me);
 
         if (RadarTint) DrawRadarTint(me);
-        if (Stamina) DrawStamina();
+        if (Stamina) DrawStamina(); else breathShade=0;
         if (PoliceLights && wanted > 0) DrawLights();
         if (PoliceArrow && wanted > 0) DrawArrow();
         float y = 22f / 720f;
@@ -2139,21 +2147,29 @@ public class VIHud : Script
         Rect(x + 40f / 1280f, y + 28f / 720f, bw * Clamp01(1f - left / Math.Max(1f, total)), 0.005f, 255, 214, 90, 240);
     }
 
+    float breathShade;
+    internal static float WindedShade(float previous,float level,float seconds)
+    {
+        float t=Math.Max(0,Math.Min(1,(.18f-level)/.18f));
+        float target=t*t*(3-2*t);
+        float rate=target>previous ? 4.2f : 3.2f;
+        return previous+(target-previous)*(1-(float)Math.Exp(-rate*Math.Max(0,Math.Min(.1f,seconds))));
+    }
     void DrawStamina()
     {
-        if (stamina > 0.995f && now - lastSprint > 2.0) return;
+        breathShade=WindedShade(breathShade,stamina,dt);
+        if (stamina > 0.995f && now - lastSprint > 2.0) { breathShade=0; return; }
         float w = 0.085f, h = 0.0085f, x = RadarX - w * 0.5f + 0.008f, y = RadarY + RadarR + 0.022f;
-        if (miniMap) { x = 46f / 1920f; y = 868f / 1080f; }          // just above the minimap's top-left corner
-        bool low = stamina < 0.2f || winded; bool blink = low && ((int)(now * 2.2) & 1) == 0;
-        Sq(tBolt, x - 0.010f, y + h * 0.5f, 0.022f, blink ? 214 : 245, blink ? 54 : 245, blink ? 54 : 245, 240);
+        if (miniMap) { x = 46f / 1920f; y = 868f / 1080f; }
+        // Keep the warning at the meter. No red/white strobe or green screen flash.
+        float low=winded ? Math.Max(breathShade,.65f) : breathShade;
+        Sq(tBolt,x-.010f,y+h*.5f,.022f,245,245-(int)(97*low),245-(int)(133*low),240);
         Rect(x - 0.001f, y - 0.0015f, w + 0.002f, h + 0.003f, 11, 10, 13, 220);
         Rect(x, y, w, h, 30, 69, 57, 235);
         Rect(x, y, w * stamina, h, 120, 228, 190, 245);
-        if (stamina < 0.2f)
-        {
-            float k = 1f - stamina / 0.2f; float breathe = 0.75f + 0.25f * (float)Math.Sin(now * 3.2);
-            Spr(tVig, 0.5f, 0.5f, 1f, 1f, 0f, 46, 200, 118, (int)(150 * k * breathe));
-        }
+        // A quiet, desaturated falloff confined to the outer edges.
+        int opacity=(int)Math.Round(breathShade*(22+2*Math.Sin(now*2.5)));
+        if(opacity>0) Spr(tVig,.5f,.5f,1.10f,1.10f,0f,65,88,85,opacity);
     }
 
     void DrawRadarTint(Ped me)

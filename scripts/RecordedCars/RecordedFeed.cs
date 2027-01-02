@@ -10,6 +10,8 @@ namespace IV6.Audio {
    public string Family; internal string BankId;
    public bool Tuned;
    public double Throttle,Revs,Speed;
+   internal double Slip;
+   internal bool Nitrous;
    public bool Running {get{return Family!=null&&Handle!=0;}}
   }
   class Profile {
@@ -163,7 +165,61 @@ namespace IV6.Audio {
   }
   public double Shaft {get{return shaft;}}
   public double RenderRevs {get{return r;}}
+  // Road sound is generated inside the existing mono engine mix. One voice
+  // per driver, with no world objects, audio handles or per-frame allocation.
+  internal static double Scrub(double x,double y,double vx,double vy,bool grounded){
+   double n=x*x+y*y,s=vx*vx+vy*vy;
+   if(!grounded || !(n>.64&&n<1.1&&s>36&&s<12100))return 0;
+   double slip=Math.Abs(vx*y-vy*x)/Math.Sqrt(n);
+   return Ease((slip-1.5)/4)*Ease((Math.Sqrt(s)-6)/8);
+  }
+  internal struct RoadTravel {
+   int id,when;
+   double x,y,z,last;
+   internal double Read(int handle,int now,double px,double py,double pz,double fx,double fy,double speed,bool ground){
+    uint age=unchecked((uint)(now-when));
+    bool same=handle==id && id!=0 && age<180;
+    double dx=px-x,dy=py-y,dz=pz-z;
+    if(same && ground && age<24 && speed>6)return last;
+    x=px;y=py;z=pz;when=now;id=ground?handle:0;
+    double len=Math.Sqrt(dx*dx+dy*dy+dz*dz);
+    if(!same||!ground||!(speed>6 && speed<110 && age>=24 && len>.025 &&
+       len<speed*age*.003+.3 && Math.Abs(dz)<.55*len))return last=0;
+    return last=Scrub(fx,fy,dx*speed/len,dy*speed/len,true);
+   }
+  }
+  uint roadSeed=3185039;
+  double tireGain,airGain,airStart,airSlow,airQuick,wash,tread,ring1,ring2,wander;
+  bool priorBoost;
+  void ResetRoad(){
+   tireGain=airGain=airStart=airSlow=airQuick=wash=tread=ring1=ring2=wander=0;
+   priorBoost=false;
+  }
+  double RoadSample(double slip,bool nitro) {
+   if(nitro&&!priorBoost)airStart=1;
+   priorBoost=nitro;
+   if(!nitro && slip==0 && tireGain<.0001 && airGain<.0001 && airStart<.0001)return 0;
+   tireGain+=(slip-tireGain)*(slip>tireGain?.0019:.00053);
+   airGain+=((nitro?1:0)-airGain)*(nitro?.0026:.00047);
+   airStart*=.99969;
+   roadSeed=unchecked(roadSeed*1664525u+1013904223u);
+   double noise=roadSeed/2147483648.0-1;
+   airSlow+=.1*(noise-airSlow);
+   airQuick+=.63*(noise-airQuick);
+   // Pressure release, followed by a much softer rush while the valve is open.
+   double jet=(airQuick-airSlow)*airGain*(.054+.18*airStart);
+   // Lightly damped rubber resonance. Keep a little tread noise below the squeal.
+   wander+=.001*(noise-wander);
+   double f=.100+.045*tireGain+.058*wander;
+   double spark=airQuick-.018*ring2-ring1;
+   ring2+=f*spark;
+   ring1+=f*ring2;
+   wash+=.38*(noise-wash);
+   tread+=.08*(wash-tread);
+   return jet+tireGain*(.035*ring2+.029*(wash-tread));
+  }
   void Begin(Profile p){
+   ResetRoad();
    if(active!=p){
     if(active!=null)active.Drop();
     active=p;
@@ -388,7 +444,7 @@ namespace IV6.Audio {
      y+=(Math.Sin(rotor)+.23*Math.Sin(2*rotor)+1.44*(turbulence-pipe))*(p.Id=="iv6chgh"?.014:.0088)*air*(.90+2*jitter)*(.72+.48*r);
     }
     fade=Math.Min(1,fade+.0015);
-    y+=.83*pop.Next();
+    y+=.83*pop.Next()+RoadSample(current.Slip,current.Nitrous);
     dc+=.00145*(y-dc);y-=dc;
     // Short diffuse return with no feedback. Clear it on a car switch.
     double ret=early[(tap-delay1)&2047]*.113+early[(tap-delay2)&2047]*.082-early[(tap-1727)&2047]*.046;

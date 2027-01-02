@@ -301,7 +301,7 @@ static bool program(IDirect3DDevice9* d){
  static const std::string whole=std::string(Lamps::read)+Sun::read+GroundShade::snowDay+R"(
  sampler2D snow:register(s0);sampler2D city:register(s1);sampler2D ice:register(s2);
  float4 eye:register(c0);float4 style:register(c1);float4 far:register(c2);float4 glow:register(c4);
- static const float3 L=float3(-.446,.603,.661);
+ #define L snowSun.xyz
  float vn(float2 p){float2 i=floor(p),f=p-i;f*=f*(3-2*f);float4 X=i.x+float4(0,1,0,1),Y=i.y+float4(0,0,1,1);X-=97*floor(X/97);Y-=89*floor(Y/89);float4 a=frac(X*.1031+.013),b=frac(Y*.1137+.071),d=a*(b+33.33)+b*(a+33.33)+a*(a+33.33);a+=d;b+=d;float4 k=frac((a+b)*a);return lerp(lerp(k.x,k.y,f.x),lerp(k.z,k.w,f.x),f.y);}
  float around(float3 p,float3 x,float3 y,float3 w,float k){p*=k;x*=k;y*=k;return w.x*tex2Dgrad(ice,p.yz,x.yz,y.yz).a+w.y*tex2Dgrad(ice,p.xz,x.xz,y.xz).a+w.z*tex2Dgrad(ice,p.xy,x.xy,y.xy).a;}
  float4 main(float4 m:COLOR0,float4 n4:TEXCOORD0,float3 world:TEXCOORD1,float heal:TEXCOORD2,float2 pixel:VPOS):COLOR0{
@@ -331,7 +331,7 @@ static bool program(IDirect3DDevice9* d){
   float up=.5+.5*nn.z,raw=dot(nn,L),sun=saturate((raw+.30)/1.30)*.94,sky=1-.35*g*(1-i1.a);
   float3 day=snowDay(up,sun,sky,1)*(1+sunShade.w);
   float3 dark=snowNight(up,sun)*lerp(.45,1,sky);
-  day*=shone.rgb;dark*=shone.rgb;
+  day=snowTop(day*shone.rgb);dark*=shone.rgb;
   float4 lamp=snowLamp(world,nn,glow.x*lerp(.5,1,sky),night);float3 light=lerp(day,dark+lamp.rgb*lamp.w,night);
   // Clear black ice over dark water, white ice full of air, frozen slush, snow.
   float3 o=lerp(float3(.022,.036,.043),float3(.105,.145,.160),cloud*cloud*2.2);o+=float3(.33,.425,.455)*saturate(sheet)*.95+float3(.56,.66,.70)*crack*.85+float3(.46,.55,.58)*bubble*close*.75;

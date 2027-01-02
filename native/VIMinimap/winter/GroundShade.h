@@ -18,7 +18,7 @@ static bool roadSurface(){
  return enabled;
 }
 static const char* const snowDay=R"(
- float3 snowDay(float up,float sun,float sky,float3 inside){return lerp(float3(.330,.352,.392),float3(.448,.464,.492),up)*lerp(float3(.44,.475,.525),1,sky)+sun*float3(.590,.576,.548)*inside*lerp(.62,1,sky);})";
+ float3 snowDay(float up,float sun,float sky,float3 inside){return lerp(float3(.330,.352,.392),float3(.448,.464,.492),up)*lerp(float3(.44,.475,.525),1,sky)*(snowSunC.w*snowSkyC.rgb)+sun*float3(.590,.576,.548)*(snowSun.w*snowSunC.rgb)*inside*lerp(.62,1,sky);})";
 static IDirect3DVertexShader9* vsh=nullptr;static IDirect3DPixelShader9 *psh=nullptr,*pshCars=nullptr;
 static IDirect3DTexture9 *snow=nullptr,*lane=nullptr,*laneN=nullptr,*pack=nullptr,*clods=nullptr,*rolled=nullptr;
 static int tries=0;
@@ -53,7 +53,7 @@ static const D3D_SHADER_MACRO* leanNames(int i){
  static const D3D_SHADER_MACRO* const all[16]={v000,v001,v010,v011,v100,v101,v110,v111,v200,v201,v210,v211,v300,v301,v310,v311};return all[i];}
 static void leanMake(IDirect3DDevice9* d,pD3DCompile cc,const char* s){
  if(!roadSurface())return;int n=0;for(int i=0;i<16;i++){if(lean[i]){n++;continue;}const auto m=leanNames(i);if(!Brew::ready(s,strlen(s),"ps_3_0",m))continue;
-  ID3DBlob *code=nullptr,*err=nullptr;if(SUCCEEDED(cc(s,strlen(s),"ground",m,nullptr,"main","ps_3_0",0,0,&code,&err))&&code&&SUCCEEDED(d->CreatePixelShader((const DWORD*)code->GetBufferPointer(),&lean[i])))n++;if(code)code->Release();if(err)err->Release();}
+  ID3DBlob *code=nullptr,*err=nullptr;if(SUCCEEDED(cc(s,strlen(s),"ground",m,nullptr,"main","ps_3_0",0,0,&code,&err))&&code&&SUCCEEDED(Brew::snow(d,code->GetBufferPointer(),code->GetBufferSize(),&lean[i])))n++;if(code)code->Release();if(err)err->Release();}
  warmed=0;Log("ground shader: %d of 16 made for distance and hour",n);}
 // after a fault (Mend.h): made again at the next picture
 static IDirect3DVertexShader9* vs2=nullptr;static IDirect3DPixelShader9 *ps2=nullptr,*cars2=nullptr;static bool old9=false,tried9=false;
@@ -102,12 +102,17 @@ static bool program(IDirect3DDevice9* d){
  float vn(float2 p){float2 i=floor(p),f=p-i;f*=f*(3-2*f);float4 X=i.x+float4(0,1,0,1),Y=i.y+float4(0,0,1,1);X-=97*floor(X/97);Y-=89*floor(Y/89);float4 a=frac(X*.1031+.013),b=frac(Y*.1137+.071),d=a*(b+33.33)+b*(a+33.33)+a*(a+33.33);a+=d;b+=d;float4 k=frac((a+b)*a);return lerp(lerp(k.x,k.y,f.x),lerp(k.z,k.w,f.x),f.y);}
  float3 stone(float3 c){c=min(c,.44);return lerp(c,dot(c,.3333),.75);}      // wet stone: grey, whatever sign or lamp it mirrors, and white paint only as a hint
  float4 rings[4]:register(c6);float4 stain[9]:register(c20);                      // [0].x = how many, then place x y, radius, how much of it still shows
- static const float3 L=float3(-.446,.603,.661);
+ #define L snowSun.xyz
  static const float tall=.022*.5;                       // the highest clod in units of its 2 m tile
  // LEAN: the same picture for less (T_gshade). ZONE = how far this piece begins from the eye: 0 near, 1 from 22 m, 2 from 60 m, 3 from 93 m. Every term left out there is nought
  // at that distance by its own fade, so nothing changes at the border. DAY: no lamps, night is exactly 0.
- float4 main(float4 c:COLOR0,float4 m:TEXCOORD3,float2 uv:TEXCOORD0,float4 place:TEXCOORD1,float3 n:TEXCOORD2,float3 along:TEXCOORD4,float2 had:TEXCOORD5,float2 pixel:VPOS):COLOR0{
+ // What lies here now, for the rays of the 64-bit renderer (COLOR1 to 3: own colour, direction, shine; kept only where it asks for them). Without it they took the snow for the asphalt below it.
+ struct So{float4 a:COLOR0,b:COLOR1,c:COLOR2,d:COLOR3;};
+ static float3 gbN=float3(0,0,1);static float gbA=.95,gbK=1,gbW=0;
+ So snowSo(float4 o){So q;float k=o.a*gbK;q.a=o;q.b=float4(float3(.935,.945,.957)*clamp(gbA,.25,1)*(1-.55*gbW),k);q.c=float4(gbN*.5+.5,k);q.d=float4(.02+.6*gbW,.10+.6*gbW,.502,k);return q;}
+ float4 snowShade(float4 c,float4 m,float2 uv,float4 place,float3 n,float3 along,float2 had,float2 pixel){
   float3 world=place.xyz,v=world-eye.xyz;float d=length(v);
+  float4 shone=sunlit(world,normalize(n));      // asked first: further down no register is free
 #ifdef DAY
   const float night=0;
 #else
@@ -354,7 +359,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
     if(H>=h){float k=(was-wasH)/max((was-wasH)+(H-h),1e-4);h=lerp(was,h,saturate(k));}
     level=max(h,T);cu=uv+run*(level-T);
     // Shadow of one lump on the next: three looks towards the light.
-    float2 to=L.xy/L.z*tall;float high=max(level,T);
+    float2 to=L.xy/max(L.z,.34)*tall;float high=max(level,T);
     [unroll]for(int j=1;j<4;j++){float dz=j*.11;block=max(block,(tex2Dlod(clods,float4(cu+to*dz,0,lod)).r-high-dz-.03)*(4.5-j));}
     block=.62*saturate(block*1.1)*saturate(1.6-d*.07);
    }
@@ -383,12 +388,12 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
   // Light goes one to three centimetres into snow and comes back a little bluer: no hard terminator.
   float up=.5+.5*nn.z,raw=dot(nn,L),wrap=saturate((raw+.30)/1.30),sun=(wrap*.94)*lerp(.62,1,m.a)*(1-block);
   float3 inside=lerp(float3(.93,.985,1.05),1,saturate(raw*2.2));
-  float3 day=snowDay(up,sun,sky,inside);
+  float3 day=snowDay(up,sun*snowOn(normalize(v)),sky,inside);
   // A wall of snow gets half the sky and the light of the snow in front of it. Mixed in, not a lower limit: as a limit it put one flat colour over the lumps, with a hard outline (plates in the kerb bank, Snow1306 s02).
   day=lerp(day,day*.45+float3(.42,.435,.46)*side*(.1+1.3*up),steep*.8);
   // Night: the glow of the city in the falling snow, soft and nearly grey, and on top of it every lamp the game has lit.
   float3 dark=snowNight(up,sun)*lerp(.45,1,sky);   // shade is dark and blue, so the lamp pools glow
-  float4 shone=sunlit(world,n);day*=shone.rgb*(1+sunShade.w);dark*=shone.rgb;      // the shadow of a house, a tree or a car goes on over the snow
+  day=snowTop(day*shone.rgb*(1+sunShade.w));dark*=shone.rgb;      // the shadow of a house, a tree or a car goes on over the snow
   float4 lamp=snowLamp(world,nn,glow.x*lerp(.5,1,sky),night);
   float3 light=lerp(day,dark+lamp.rgb*lamp.w,night);
   if(style.y>.5){
@@ -425,6 +430,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
      float4 l5=sqrt(pow(abs(w5.x-f5*cos(t5)),2)+pow(abs(w5.y-f5*sin(t5)),2));float4 r5=smoothstep(0,1,(b5*1.5-l5)/b5);red=max(red,.85*s5.w*max(max(r5.x,r5.y),max(r5.z,r5.w)));}}
    o*=lerp(lerp(1,float3(.56,.036,.032),red),float3(.15,.009,.010),core);}
 #endif
+  gbN=nn;gbA=dot(o,float3(.3,.55,.15));
   o*=light;
   // Where only water covers it the street itself is seen, markings and all: wet, so darker.
   float pool=worn*(1-ice)*saturate(m.r*2-.6),murk=pool*saturate(c.g*2.1-.42)*(1-dry),frost=saturate(m.b*1.2-.1)*worn*(1-dry);
@@ -435,7 +441,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
    // survive even where the old water mix completely hid the material.
    pool*=1-.55*roll;
 #endif
-   o=lerp(o,exposed,pool);
+   o=lerp(o,exposed,pool);gbK=1-pool;
   }
   // Slush lakes are no clear puddles: grit and salt make them grey-brown a hand's breadth down. A thin skin of ice on them is grey and veined,
   // on the bare road it is black: only a few white threads and bubbles show it.
@@ -456,6 +462,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
    [unroll]for(int i6=0;i6<4;i6++){float2 to6=world.xy-rings[i6].xy;float l6=length(to6),q6=l6-rings[i6].z;rip+=to6/max(l6,.05)*cos(q6*21)*exp(-q6*q6*13)*rings[i6].w*.42;}
    wn=normalize(wn+float3(rip*water*(1-frost)*(.35+.65*saturate(murk*1.5+rings[0].w+rings[1].w+rings[2].w+rings[3].w)),0));}
 #endif
+  gbW=saturate(water);
   float ndv=saturate(dot(wn,-v)),F=.03+.97*pow(1-ndv,5);
   float3 mirror=lerp(float3(.66,.70,.74),float3(.10,.12,.16),night);
   if(style.y>.5){
@@ -476,7 +483,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
   o+=(water*pow(saturate(dot(wn,h2)),160)*.30+film*pow(saturate(dot(nn,h2)),38)*.17)*(1-night)*m.a*shone.w;
   // Single crystals that happen to face the light: only on the side of the sun and only in its direct light, or round a lamp. Never under a grey sky.
   // The cells grow with the distance, so a point is never smaller than a pixel.
-  float lit=style.x*(1-night)*m.a*shone.w*smoothstep(.45,.90,dot(normalize(v.xy+1e-4),normalize(L.xy)))+night*lamp.w*saturate(dot(lamp.rgb,.45)-.06)*.9*(1-glow.y);
+  float lit=style.x*(1-night)*m.a*shone.w*smoothstep(.45,.90,dot(normalize(v.xy+1e-4),normalize(L.xy+1e-4)))+night*lamp.w*saturate(dot(lamp.rgb,.45)-.06)*.9*(1-glow.y);
 #if ZONE<1
   [branch]if(lit>.01){
    // Each lies as a round point of its own in a cell at least five pixels wide, so it neither crawls nor flickers when the picture moves.
@@ -485,7 +492,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
     float cells=4096/exp2(max(floor(foot)+i7,0));float2 at7=uv*cells,cell=floor(at7);float2 q=frac(cell*float2(.1031,.1030)+i7*.37);q+=dot(q,q.yx+33.33);float pick=frac((q.x+q.y)*q.x),pick2=frac(pick*171.7),turn=abs(frac(pick*57.3+dot(v,float3(3.1,4.7,2.3))*.75)*2-1);
     float2 off=(at7-cell-float2(.3+.4*pick2,.3+.4*frac(pick*911.3)))/cells,px7=float2(off.x*dy.y-off.y*dy.x,off.y*dx.x-off.x*dx.y)/det5;
     spark+=lerp(float3(1.0,.97,.90),float3(.86,.95,1.0),pick2)*step(.42,pick)*smoothstep(.90,.985,turn)*exp(-dot(px7,px7)*1.7)*(i7?part5:1-part5);}
-   o+=(spark*1.15*saturate(1.35-d*.09)+pow(saturate(dot(normalize(nn+float3(b*1.4,0)),h2)),60)*.06*(1-night)*loose)*lit*saturate(1.2-d*.055)*(1-worn);
+   o+=(spark*lerp(snowSunC.rgb,1,night)*1.15*saturate(1.35-d*.09)+pow(saturate(dot(normalize(nn+float3(b*1.4,0)),h2)),60)*.06*(1-night)*loose)*lit*saturate(1.2-d*.055)*(1-worn);
   }
 #endif
   // Far snow goes into the air of the scene itself: what the game drew along the horizon of this frame.
@@ -510,6 +517,8 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
   float dust=saturate(e/clamp(fwidth(e),.06,.7)+.5)*saturate(c.a*9);
   // glow.z below 0: a coarse piece gives way to finer ones and fades out over them (visit in Chunks.h).
   return float4(o,dust*(1-smoothstep(far.y-75,far.y-8,d))*(1+glow.z));
+ }
+ So main(float4 c:COLOR0,float4 m:TEXCOORD3,float2 uv:TEXCOORD0,float4 place:TEXCOORD1,float3 n:TEXCOORD2,float3 along:TEXCOORD4,float2 had:TEXCOORD5,float2 pixel:VPOS){return snowSo(snowShade(c,m,uv,place,n,along,had,pixel));
  })";const char* p=whole.c_str();
  bool ok=true;
  for(int i=0;i<3;i++){
@@ -526,7 +535,7 @@ m.b=max(m.b,k.b*firm);m.rg=float2(saturate(m.r+.34*k.b*k.b*k.a*(1-m.r*.5)),max(m
 #ifdef SNOW_LAB
   if(const char* e=getenv("SNOW_DUMP"))if(FILE* q=fopen(e,i?"ab":"wb")){const UINT n=UINT(code->GetBufferSize());fwrite(&n,4,1,q);fwrite(code->GetBufferPointer(),1,n,q);fclose(q);}      // for oldground.bin
 #endif
-  ok&=SUCCEEDED(i?d->CreatePixelShader((const DWORD*)code->GetBufferPointer(),i==2?&pshCars:&psh):d->CreateVertexShader((const DWORD*)code->GetBufferPointer(),&vsh));code->Release();
+  ok&=SUCCEEDED(i?Brew::snow(d,code->GetBufferPointer(),code->GetBufferSize(),i==2?&pshCars:&psh):d->CreateVertexShader((const DWORD*)code->GetBufferPointer(),&vsh));code->Release();
  }
  if(ok)leanMake(d,cc,p);
  Log("ground shader ready %d",ok);FreeLibrary(lib);return ok&&textures(d);

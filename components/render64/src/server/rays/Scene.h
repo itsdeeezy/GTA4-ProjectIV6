@@ -3,7 +3,7 @@
 // Every mesh becomes one acceleration structure the first time it is drawn; where it stands comes with each draw.
 #include <array>
 #include "Common.h"
-#include <d3d9.h>
+#include "Surface.h"
 namespace iv6rt {
 struct Mirror {UINT size=0,version=0;bool lively=false,wide=false,index=false;};      // what is known of a buffer; its bytes stay where they are
 // A look into a buffer of the game, only for as long as a new mesh is read.
@@ -20,13 +20,13 @@ class Scene {
 public:
  // The lamps of a car share one mesh: each corner says which lamp it belongs to (its alpha), and the game says how bright each of them is now (dimmerSet, c208 to c222).
  static constexpr UINT LAMPS=15;struct Lamp {UINT which=0;float mid[3]{},far_=0,share=0,c[3]{};};
- struct Mesh {UINT64 at=0,size=0;UINT chunk=0,tris=0,used=0,vv=0,iv=0;bool ready=false,bad=false,none=false;float mid[3]{},far_=0;std::vector<Lamp> lamps;};
+ struct Mesh {UINT64 at=0,size=0;UINT chunk=0,tris=0,used=0,vv=0,iv=0,corners=~0u,cornerBytes=0;bool ready=false,bad=false,none=false;float mid[3]{},far_=0;std::vector<Lamp> lamps;};
  struct Placed {Mesh* mesh;Rows w;};
- struct Kept {Key key;Rows w;UINT seen=0,still=0,glow=0,paint=0;bool limb=false;int dim=-1;};
- struct Want {Key key;Rows w;UINT min,verts,glow=0,paint=0;int bones=-1,have=0,dim=-1;UINT hue=~0u;};      // bones: where its poses lie
+ struct Kept {Key key;Rows w;UINT seen=0,still=0,glow=0,paint=0;Thing look;bool limb=false;int dim=-1;};
+ struct Want {Key key;Rows w;UINT min,verts,glow=0,paint=0;Thing look;UINT uv=~0u,normal=~0u;bool thin=false;int bones=-1,have=0,dim=-1;UINT hue=~0u;};      // bones: where its poses lie
  // A mesh on bones is cut into one piece per bone, once: then only the pieces move, and nothing is ever built again for a walking man.
  struct Cut {std::vector<unsigned char> bones;UINT vv=0,iv=0;};
- struct Element {UINT pos=~0u,bone=~0u,weight=~0u,stream=0,hue=~0u;};
+ struct Element {UINT pos=~0u,bone=~0u,weight=~0u,stream=0,hue=~0u,uv=~0u,normal=~0u;bool thin=false;};
  FILE* log=nullptr;UINT frame=0;
  // ---- the game's state, as it comes by (cheap: called for every draw) ----
  void made(const void* res,UINT bytes,DWORD usage,bool index,D3DFORMAT f){auto& m=mirrors[res];m.size=bytes;m.version++;m.lively=(usage&D3DUSAGE_DYNAMIC)!=0;m.index=index;m.wide=index&&f==D3DFMT_INDEX32;}
@@ -40,6 +40,8 @@ public:
    if(SUCCEEDED(d->GetDeclaration(v,&n)))for(UINT i=0;i<n&&v[i].Stream!=0xff;i++)if(!v[i].Stream&&!v[i].UsageIndex){
     if(v[i].Usage==D3DDECLUSAGE_POSITION&&v[i].Type==D3DDECLTYPE_FLOAT3)e.pos=v[i].Offset;
     if(v[i].Usage==D3DDECLUSAGE_COLOR&&v[i].Type==D3DDECLTYPE_D3DCOLOR)e.hue=v[i].Offset;
+    if(v[i].Usage==D3DDECLUSAGE_TEXCOORD&&(v[i].Type==D3DDECLTYPE_FLOAT2||v[i].Type==D3DDECLTYPE_FLOAT3||v[i].Type==D3DDECLTYPE_FLOAT4||v[i].Type==D3DDECLTYPE_FLOAT16_2||v[i].Type==D3DDECLTYPE_FLOAT16_4)){e.uv=v[i].Offset;e.thin=v[i].Type==D3DDECLTYPE_FLOAT16_2||v[i].Type==D3DDECLTYPE_FLOAT16_4;}
+    if(v[i].Usage==D3DDECLUSAGE_NORMAL&&v[i].Type==D3DDECLTYPE_FLOAT3)e.normal=v[i].Offset;
     if(v[i].Usage==D3DDECLUSAGE_BLENDINDICES)e.bone=v[i].Offset;if(v[i].Usage==D3DDECLUSAGE_BLENDWEIGHT)e.weight=v[i].Offset;}
    k=layouts.emplace(d,e).first;}
   sEl=&k->second;
@@ -51,13 +53,16 @@ const float (*where()const)[4]{return world;}
   if(at+n>208&&at<208+LAMPS)for(UINT k=std::max(at,208u);k<std::min(at+n,208+LAMPS);k++)dimmer[k-208]=v[(k-at)*4];
   if(at+n>64&&at<64+PALETTE){const UINT a=std::max(at,64u),b=std::min(at+n,64+PALETTE);memcpy(bone[a-64],v+(a-at)*4,16*size_t(b-a));high=at<=64?b-64:std::max(high,b-64);}}
  bool skin=false;      // the vertex shader moves it by bones
- UINT glow=0,paint=0x808080;      // what shines by itself: its colour, packed. And the colour of the surface
+ Surface look;Thing wears;UINT glow=0,paint=0x808080;      // what shines by itself: its colour, packed. And the colour of the surface
  bool car=false;       // the lamps of a car
  bool open=false;      // the solid part of the picture is being drawn
  void draw(D3DPRIMITIVETYPE type,INT base,UINT min,UINT verts,UINT start,UINT prims){
   if(!open||!sEl||sEl->pos==~0u||!sVb||!sIb||prims<1||prims>200000||(type!=D3DPT_TRIANGLELIST&&type!=D3DPT_TRIANGLESTRIP)||wants.size()>12000)return;
   const bool skin=this->skin&&sEl->bone!=~0u&&sEl->weight!=~0u;
-  Want w;w.key={sVb,sIb,start,prims|(type==D3DPT_TRIANGLESTRIP?0x80000000u:0),(UINT)base,sOff,sStride,sEl->pos,skin?0u:~0u,0};w.min=min;w.verts=verts;w.glow=glow;w.paint=paint;
+  Want w;w.key={sVb,sIb,start,prims|(type==D3DPT_TRIANGLESTRIP?0x80000000u:0),(UINT)base,sOff,sStride,sEl->pos,skin?0u:~0u,0};w.min=min;w.verts=verts;w.glow=glow;w.paint=paint;w.look=wears;w.uv=sEl->uv;w.normal=sEl->normal;w.thin=sEl->thin;
+  // Match the UV availability check in grow(). A missing coordinate must never punch
+  // every triangle at the same corner of the cutout atlas.
+  if(w.uv==~0u||w.uv+(w.thin?4u:8u)>w.key.stride)w.look.tex|=0xffff0000u;
   if(car&&sEl->hue!=~0u){w.hue=sEl->hue;w.dim=(int)dims.size();std::array<float,LAMPS> a;for(UINT k=0;k<LAMPS;k++)a[k]=std::isfinite(dimmer[k])?std::min(4.f,std::max(0.f,dimmer[k])):0;dims.push_back(a);}
   Rows r;for(int c=0;c<3;c++)for(int k=0;k<4;k++)r.m[c*4+k]=world[k][c];
   for(float q:r.m)if(!std::isfinite(q)||std::fabs(q)>20000)return;
@@ -68,6 +73,7 @@ const float (*where()const)[4]{return world;}
  // ---- once a picture ----
  bool init(ID3D12Device5* dev,FILE* f){
   d=dev;log=f;
+  if(!look.init(dev,f))return false;
   for(auto& s:scratch)if(!buffer(d,SCRATCH,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true,s))return false;
   for(UINT i=0;i<FLIGHT;i++){
    if(!buffer(d,UPLOAD,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,false,up[i])||FAILED(up[i]->Map(0,nullptr,(void**)&upAt[i])))return false;
@@ -78,7 +84,7 @@ const float (*where()const)[4]{return world;}
   topScratch=align(p.ScratchDataSizeInBytes);return true;
  }
  // The card's side goes, what the game wrote stays.
- void close(){for(auto& q:up)q.Reset();for(auto& q:scratch)q.Reset();for(auto& q:inst)q.Reset();for(auto& q:top)q.Reset();pool.clear();holes.clear();bin.clear();meshes.clear();kept.clear();cuts.clear();wants.clear();poses.clear();dims.clear();memory=0;frame=0;builds=0;d=nullptr;}
+ void close(){look.close();for(auto& q:up)q.Reset();for(auto& q:scratch)q.Reset();for(auto& q:inst)q.Reset();for(auto& q:top)q.Reset();pool.clear();holes.clear();bin.clear();meshes.clear();kept.clear();cuts.clear();wants.clear();poses.clear();dims.clear();memory=0;frame=0;builds=0;d=nullptr;}
  void lost(){layouts.clear();sVb=sIb=nullptr;sEl=nullptr;}
  // Returns where the finished scene lies, 0 if there is none yet.
  D3D12_GPU_VIRTUAL_ADDRESS build(ID3D12GraphicsCommandList4* cmd,const FrameInfo& f){
@@ -90,7 +96,7 @@ const float (*where()const)[4]{return world;}
    auto& m=meshes[w.key];m.used=frame;
    const auto v=mirrors.find(w.key.v),i=mirrors.find(w.key.i);
    if(v==mirrors.end()||i==mirrors.end()||v->second.lively||i->second.lively)continue;
-   if((m.ready||m.bad)&&(m.vv!=v->second.version||m.iv!=i->second.version)){if(m.size)bin.push_back({frame,m.chunk,m.at,m.size});m=Mesh{};m.used=frame;}
+   if((m.ready||m.bad)&&(m.vv!=v->second.version||m.iv!=i->second.version)){if(m.size)bin.push_back({frame,m.chunk,m.at,m.size,m.corners,m.cornerBytes});m=Mesh{};m.used=frame;}
    if(!m.ready&&!m.bad){float q=0;for(int k=0;k<3;k++){const float e=w.w.m[k*4+3]-f.eye[k];q+=e*e;}fresh.push_back({q,&w});}
   }
   std::sort(fresh.begin(),fresh.end(),[](auto& a,auto& b){return a.first<b.first;});
@@ -107,7 +113,7 @@ const float (*where()const)[4]{return world;}
    auto& k=found.first->second;
    if(!found.second&&k.seen==frame)continue;
    if(!k.seen){k.key=w.key;k.w=w.w;k.still=0;k.limb=w.key.bone!=~0u;}
-   k.glow=w.glow;k.dim=w.dim;k.paint=w.paint;k.seen=frame;k.still++;
+   k.glow=w.glow;k.dim=w.dim;k.paint=w.paint;k.look=w.look;k.seen=frame;k.still++;
   }
   // Cull and emit in the map's original iteration order. Even after the
   // instance cap, continue stale-object cleanup and mesh lifetime tracking.
@@ -118,18 +124,25 @@ const float (*where()const)[4]{return world;}
    if(n>=MOST&&e.seen==frame){++it;continue;}
    auto m=meshes.find(e.key);
    if(e.seen!=frame){
+    // The game leaves a far house out for a picture or two and draws it again. Its shadow must not blink with it, and it must be able to come to rest.
+    if(!e.limb&&frame-e.seen<=4&&m!=meshes.end()&&m->second.ready){m->second.used=frame;if(e.still<20){++it;continue;}}else{
     const float x=e.w.m[3]-f.eye[0],y=e.w.m[7]-f.eye[1];
     if(m==meshes.end()||!m->second.ready||e.limb||e.still<20||x*x+y*y>REACH*REACH||
        (frame-e.seen>3&&inView(f,m->second,e.w))){it=kept.erase(it);continue;}
-    m->second.used=frame;
+    m->second.used=frame;}
    }
    ++it;
    if(n>=MOST||m==meshes.end()||!m->second.ready)continue;
    if(k.second.dim>=0)k.second.glow=k.second.seen==frame?shining(m->second,k.second.w,dims[k.second.dim]):0;
-   D3D12_RAYTRACING_INSTANCE_DESC q;memcpy(q.Transform,k.second.w.m,48);q.InstanceID=k.second.paint&0xffffff;UINT g=k.second.glow&0x7fffff;
-   if(k.second.dim>=0){if(k.second.glow)g|=0x800000;}else if(k.second.glow&&m->second.far_*size(k.second.w)<7&&signs.size()<96){signs.push_back(sign(m->second,k.second.w,k.second.glow));g|=0x800000;}q.InstanceMask=255;q.InstanceContributionToHitGroupIndex=g;q.Flags=D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE;
+   D3D12_RAYTRACING_INSTANCE_DESC q;memcpy(q.Transform,k.second.w.m,48);q.InstanceID=k.second.paint&0xffffff;
+   // Both glow producers store RGB888. Hit records reserve bit 23 for separate lights.
+   // Keep the seven high blue bits for unpackGlow, including a nonzero code for B=1.
+   const UINT sourceGlow=k.second.glow,blue8=(sourceGlow>>16)&255u;
+   UINT g=(sourceGlow&65535u)|(((blue8>>1)+UINT(blue8==1u))<<16);
+   if(k.second.dim>=0){if(k.second.glow)g|=0x800000;}else if(k.second.glow&&m->second.far_*size(k.second.w)<7&&signs.size()<96){signs.push_back(sign(m->second,k.second.w,k.second.glow));g|=0x800000;}q.InstanceMask=255;q.InstanceContributionToHitGroupIndex=g;Thing look_=k.second.look;look_.corners=m->second.corners;if(look_.corners==~0u||!look.current(look_))look_.tex=0xffffffff;look.things(s)[n]=look_;
+   q.Flags=D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE|((look_.tex>>16)!=0xffff?D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE:0);
    q.AccelerationStructure=pool[m->second.chunk].mem->GetGPUVirtualAddress()+m->second.at;memcpy(&o[n++],&q,sizeof q);triangles+=m->second.tris;}
-  instances=n;wants.clear();poses.clear();dims.clear();sweep();
+  look.build(cmd,s);instances=n;wants.clear();poses.clear();dims.clear();sweep();
   if(!n)return 0;
   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC t{};t.Inputs.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;t.Inputs.NumDescs=n;t.Inputs.Flags=TOP;t.Inputs.InstanceDescs=inst[s]->GetGPUVirtualAddress();
   t.DestAccelerationStructureData=top[s]->GetGPUVirtualAddress();t.ScratchAccelerationStructureData=scratch[s]->GetGPUVirtualAddress();
@@ -142,7 +155,7 @@ private:
  static constexpr UINT MOST=16384;static constexpr UINT64 SCRATCH=48u<<20,UPLOAD=24u<<20,CHUNK=32u<<20;static constexpr float REACH=170;
  static constexpr auto TOP=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
  struct Chunk {ComPtr<ID3D12Resource> mem;UINT64 used=0;};
- struct Trash {UINT when,chunk;UINT64 at,size;};
+ struct Trash {UINT when,chunk;UINT64 at,size;UINT corners=~0u,cornerBytes=0;};
  ID3D12Device5* d=nullptr;std::vector<Chunk> pool;std::map<UINT64,std::vector<std::pair<UINT,UINT64>>> holes;std::vector<Trash> bin;
  ComPtr<ID3D12Resource> scratch[FLIGHT],up[FLIGHT],inst[FLIGHT],top[FLIGHT];unsigned char* upAt[FLIGHT]{};D3D12_RAYTRACING_INSTANCE_DESC* instAt[FLIGHT]{};UINT64 topScratch=0;
  std::unordered_map<const void*,Mirror> mirrors;std::unordered_map<const void*,Element> layouts;std::unordered_map<Key,Mesh,KeyHash> meshes;std::unordered_map<uint64_t,Kept> kept;
@@ -195,7 +208,7 @@ private:
   const Mirror &v=mirrors[w.key.v],&i=mirrors[w.key.i];m.vv=v.version;m.iv=i.version;const Look vbuf(w.key.v,v),ibuf(w.key.i,i);if(!vbuf.at||!ibuf.at){m.bad=true;return false;}
   const bool strip=w.key.count>>31,limb=w.key.bone!=~0u;const UINT prims=w.key.count&0x7fffffff,stride=w.key.stride,wide=i.wide?4:2,n=strip?prims+2:prims*3;
   if(!stride||w.verts>1000000||(UINT64(w.key.at)+n)*wide>ibuf.size){m.bad=true;return false;}
-  const UINT64 need=align(UINT64(w.verts)*12,16)+UINT64(prims)*3*wide+64;if(need>UPLOAD){m.bad=true;return false;}if(upl+need>UPLOAD)return false;
+  const UINT64 need=align(UINT64(w.verts)*12,16)+UINT64(prims)*3*wide+64+UINT64(prims)*Surface::CORNER;if(need>UPLOAD){m.bad=true;return false;}if(upl+need>UPLOAD)return false;
   const INT64 first=INT64(INT(w.key.base))+w.min;if(first<0||w.key.offset+(UINT64(first)+w.verts)*stride>vbuf.size+stride-std::min<UINT>(stride,w.key.pos+12)){m.bad=true;return false;}
   if(craft.size()<need)craft.resize(need);unsigned char* to=craft.data();const unsigned char* from=vbuf.at+w.key.offset+first*stride+w.key.pos;float lo[3]={1e9f,1e9f,1e9f},hi[3]={-1e9f,-1e9f,-1e9f};
   for(UINT k=0;k<w.verts;k++){float p[3];memcpy(p,from+size_t(k)*stride,12);for(int c=0;c<3;c++){if(!(std::fabs(p[c])<30000)){m.bad=true;return false;}lo[c]=std::min(lo[c],p[c]);hi[c]=std::max(hi[c],p[c]);}memcpy(to+size_t(k)*12,p,12);}
@@ -204,14 +217,24 @@ private:
   const unsigned char* vb=vbuf.at+w.key.offset+first*stride;
   auto put=[&](UINT a,UINT b,UINT c){if(a>=w.verts||b>=w.verts||c>=w.verts||a==b||b==c||a==c)return;if(limb){const UINT p=owner(vb+size_t(a)*stride,w.key.pad),q=owner(vb+size_t(b)*stride,w.key.pad),r=owner(vb+size_t(c)*stride,w.key.pad);if((q==r?q:p)!=w.key.bone)return;}if(wide==2){const unsigned short t[3]={(unsigned short)a,(unsigned short)b,(unsigned short)c};memcpy(ix+out*2,t,6);}else{const UINT t[3]={a,b,c};memcpy(ix+out*4,t,12);}out+=3;};
   if(strip)for(UINT k=0;k<prims;k++)put(read(k),read(k+1+(k&1)),read(k+2-(k&1)));else for(UINT k=0;k<prims;k++)put(read(k*3),read(k*3+1),read(k*3+2));
-  if(!out){m.bad=true;m.none=limb;return false;}memcpy(upAt[s]+upl,to,size_t(at+UINT64(out)*wide));
+  if(!out){m.bad=true;m.none=limb;return false;}const UINT64 cornerAt=(at+UINT64(out)*wide+3)&~3ull;const UINT cornerBytes=out/3*Surface::CORNER;
+  {auto corner=[&](UINT k){UINT r=0;memcpy(&r,ix+size_t(k)*wide,wide);return r;};unsigned char* c=to+cornerAt;const bool uv=w.uv!=~0u&&w.uv+(w.thin?4:8)<=stride,turned=w.normal!=~0u&&w.normal+12<=stride;
+   for(UINT k=0;k<out;k+=3,c+=Surface::CORNER){const UINT t[3]={corner(k),corner(k+1),corner(k+2)};float p[3][3],a[2][3],u[3][2]{},n[3];for(int j=0;j<3;j++)memcpy(p[j],to+size_t(t[j])*12,12);for(int q=0;q<3;q++){a[0][q]=p[1][q]-p[0][q];a[1][q]=p[2][q]-p[0][q];}
+    n[0]=a[0][1]*a[1][2]-a[0][2]*a[1][1];n[1]=a[0][2]*a[1][0]-a[0][0]*a[1][2];n[2]=a[0][0]*a[1][1]-a[0][1]*a[1][0];const float area=std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+    if(uv)for(int j=0;j<3;j++){const unsigned char* q=vb+size_t(t[j])*stride+w.uv;if(w.thin){UINT16 h[2];memcpy(h,q,4);for(int e=0;e<2;e++)u[j][e]=DirectX::PackedVector::XMConvertHalfToFloat(h[e]);}else memcpy(u[j],q,8);for(float& e:u[j])if(!(std::fabs(e)<4000))e=0;}
+    for(int e=0;e<2;e++){const float f=std::floor(std::min(u[0][e],std::min(u[1][e],u[2][e])));for(auto& q:u)q[e]-=f;}
+    UINT16 h[6];for(int j=0;j<6;j++)h[j]=DirectX::PackedVector::XMConvertFloatToHalf(u[j/2][j&1]);memcpy(c,h,12);
+    for(int j=0;j<3;j++){float v[3]={n[0],n[1],n[2]};if(turned){float q[3];memcpy(q,vb+size_t(t[j])*stride+w.normal,12);const float s_=q[0]*q[0]+q[1]*q[1]+q[2]*q[2];if(s_>.5f&&s_<2)memcpy(v,q,12);}
+     const float s_=std::fabs(v[0])+std::fabs(v[1])+std::fabs(v[2])+1e-20f;float x=v[0]/s_,y=v[1]/s_;if(v[2]<0){const float X=(1-std::fabs(y))*(x<0?-1:1),Y=(1-std::fabs(x))*(y<0?-1:1);x=X;y=Y;}c[12+j*2]=(unsigned char)(signed char)std::lround(x*127);c[13+j*2]=(unsigned char)(signed char)std::lround(y*127);}
+    const float e=std::fabs((u[1][0]-u[0][0])*(u[2][1]-u[0][1])-(u[2][0]-u[0][0])*(u[1][1]-u[0][1])),dense=uv&&area>1e-12f?std::min(1000.f,std::sqrt(e/area)):0;const UINT16 k_=DirectX::PackedVector::XMConvertFloatToHalf(dense);memcpy(c+18,&k_,2);}}
+  memcpy(upAt[s]+upl,to,size_t(cornerAt+cornerBytes));
   D3D12_RAYTRACING_GEOMETRY_DESC g{};g.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;const UINT64 gpu=up[s]->GetGPUVirtualAddress()+upl;
   g.Triangles.VertexBuffer={gpu,12};g.Triangles.VertexCount=w.verts;g.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;g.Triangles.IndexBuffer=gpu+at;g.Triangles.IndexCount=out;g.Triangles.IndexFormat=wide==2?DXGI_FORMAT_R16_UINT:DXGI_FORMAT_R32_UINT;
   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC b{};b.Inputs.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;b.Inputs.NumDescs=1;b.Inputs.pGeometryDescs=&g;b.Inputs.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
   D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO p{};d->GetRaytracingAccelerationStructurePrebuildInfo(&b.Inputs,&p);
   if(p.ScratchDataSizeInBytes>SCRATCH-topScratch){m.bad=true;return false;}if(scr+p.ScratchDataSizeInBytes>SCRATCH||!store(p.ResultDataMaxSizeInBytes,m))return false;
   b.DestAccelerationStructureData=pool[m.chunk].mem->GetGPUVirtualAddress()+m.at;b.ScratchAccelerationStructureData=scratch[s]->GetGPUVirtualAddress()+scr;
-  cmd->BuildRaytracingAccelerationStructure(&b,0,nullptr);scr=align(scr+p.ScratchDataSizeInBytes);upl=align(upl+need);
+  cmd->BuildRaytracingAccelerationStructure(&b,0,nullptr);m.corners=look.room(cornerBytes);m.cornerBytes=cornerBytes;if(m.corners!=~0u)look.lay(cmd,m.corners,up[s].Get(),upl+cornerAt,cornerBytes);scr=align(scr+p.ScratchDataSizeInBytes);upl=align(upl+need);
   m.lamps.clear();if(w.hue!=~0u&&w.hue+4<=stride){      // where each lamp of the car is
    struct Sum {float p[3]{},lo[3]{1e9f,1e9f,1e9f},hi[3]{-1e9f,-1e9f,-1e9f},c[3]{},a=0;} sum[LAMPS];float all=0;
    auto corner=[&](UINT k){UINT r=0;memcpy(&r,ix+size_t(k)*wide,wide);return r;};
@@ -230,9 +253,9 @@ private:
  }
  int told=0;std::vector<unsigned char> craft;
  void sweep(){
-  for(size_t k=0;k<bin.size();)if(frame-bin[k].when>FLIGHT+1){holes[bin[k].size].push_back({bin[k].chunk,bin[k].at});bin[k]=bin.back();bin.pop_back();}else k++;
+  for(size_t k=0;k<bin.size();)if(frame-bin[k].when>FLIGHT+1){holes[bin[k].size].push_back({bin[k].chunk,bin[k].at});look.back(bin[k].corners,bin[k].cornerBytes);bin[k]=bin.back();bin.pop_back();}else k++;
   if(frame%64)return;const UINT age=memory>(UINT64(800)<<20)?300:3600;
-  for(auto m=meshes.begin();m!=meshes.end();)if(frame-m->second.used>age){if(m->second.size)bin.push_back({frame,m->second.chunk,m->second.at,m->second.size});m=meshes.erase(m);}else ++m;
+  for(auto m=meshes.begin();m!=meshes.end();)if(frame-m->second.used>age){if(m->second.size)bin.push_back({frame,m->second.chunk,m->second.at,m->second.size,m->second.corners,m->second.cornerBytes});m=meshes.erase(m);}else ++m;
  }
 };
 }

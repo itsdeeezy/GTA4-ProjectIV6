@@ -48,7 +48,10 @@ namespace lw::weather
 			return { m, w < 3.33f || w > 11.88f };
 		}
 		std::atomic<bool> g_drift{true};
+		std::atomic<int> g_inside{0}; // 1 in a building, 2 in the open
 		std::atomic<int> g_season = 0, g_season_days = 7;
+		std::atomic<float> g_dull = 0.0f;
+		std::atomic<float> g_shown = -1.0f; // month of the living year as the winter script shows it (VIWinter\year.txt), -1 = it has not said
 		std::atomic<int> g_kind = 1, g_month = 6, g_day = 15;
 		std::atomic<bool> g_clock = false;
 
@@ -68,6 +71,30 @@ namespace lw::weather
 			~writing_s() { InterlockedIncrement(&g_page->seq); }
 		};
 
+		// The script knows more than the date: on which day the year began, and that a season waits for the next start of the game.
+		void read_year()
+		{
+			float shown = -1.0f;
+			const size_t at = g_winter_ini.find_last_of(L'\\');
+			FILE* f = nullptr;
+			if (g_season == 1 && at != std::wstring::npos && !_wfopen_s(&f, (g_winter_ini.substr(0, at + 1) + L"year.txt").c_str(), L"r") && f)
+			{
+				char line[64];
+				int mode = -1;
+				while (std::fgets(line, sizeof(line), f))
+				{
+					std::sscanf(line, "shown=%f", &shown);
+					std::sscanf(line, "mode=%d", &mode);
+				}
+				std::fclose(f);
+				if (mode != 1 || !(shown >= 0.0f && shown <= 12.0f)) {
+					shown = -1.0f;
+				}
+			}
+
+			g_shown = shown;
+		}
+
 		void read_switches()
 		{
 			const auto get = [](const wchar_t* key, const int def)
@@ -77,13 +104,14 @@ namespace lw::weather
 				};
 
 			g_on = get(L"LocalWeather", 1) != 0;
-			g_water = get(L"LivingWater", 1) != 0;
+			g_water = get(L"LivingWater", 0) != 0;
 			g_forces = get(L"WindForces", 1) != 0;
 			g_winter = GetFileAttributesW(g_winter_ini.c_str()) != INVALID_FILE_ATTRIBUTES && GetPrivateProfileIntW(L"Winter", L"Enabled", 1, g_winter_ini.c_str()) != 0;
 			g_season = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Winter", L"Season", 0, g_winter_ini.c_str())), 0, 4);
 			g_sky = GetPrivateProfileIntW(L"Winter", L"Sky", 0, g_winter_ini.c_str()) != 0;
 			g_drift = GetPrivateProfileIntW(L"Winter", L"Drift", 1, g_winter_ini.c_str()) != 0;
 			g_season_days = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Winter", L"SeasonDays", 7, g_winter_ini.c_str())), 1, 91);
+			read_year();
 		}
 
 		bool open_page()
@@ -204,7 +232,13 @@ namespace lw::weather
 					passed = 0.0f; // the clock was set back
 				}
 
-				const year_s year = year_of(g_season, g_season_days, g_day, g_month);
+				year_s year = year_of(g_season, g_season_days, g_day, g_month);
+				if (const float shown = g_shown; shown >= 0.0f)
+				{
+					const float w = std::fmod(shown + 1.0f, 12.0f);
+					year = { shown, w < 3.33f || w > 11.88f };
+				}
+
 				const bool winter = g_winter && year.snow;
 				sim->cold_mode = winter ? 1 : 0;
 				const float date = g_season != 0 ? year.month : winter ? 0.7f : static_cast<float>(g_month - 1) + static_cast<float>(g_day) / 31.0f;
@@ -266,7 +300,7 @@ namespace lw::weather
 					constexpr size_t head = offsetof(WeatherPage, hour), sea_at = offsetof(WeatherPage, seaHeight);
 					std::memcpy(reinterpret_cast<char*>(g_page) + head, reinterpret_cast<const char*>(local.get()) + head, sea_at - head);
 					g_page->seaWind[0] = local->seaWind[0]; g_page->seaWind[1] = local->seaWind[1];
-					g_page->winter = local->winter; g_page->clarity = local->clarity; g_page->moon = moon_age(g_month, g_day); g_page->month = local->month; g_page->season = static_cast<float>(g_season); g_page->drift = g_drift ? 1.0f : 0.0f;
+					g_page->winter = local->winter; g_page->clarity = local->clarity; g_page->moon = moon_age(g_month, g_day); g_page->month = local->month; g_page->season = static_cast<float>(g_season); g_page->drift = g_drift ? 1.0f : 0.0f; g_page->inside = static_cast<float>(g_inside.load()); g_page->dull = g_dull.load();
 					std::memcpy(g_page->sky, local->sky, sizeof(local->sky));
 					std::memcpy(g_page->ground, local->ground, sizeof(local->ground));
 					g_page->magic = iv6rt::WEATHER_MAGIC;
@@ -463,6 +497,16 @@ namespace lw::weather
 
 	void frame(const float dt, const int ped)
 	{
+		// in a building or in the open: the renderer lets the sky into dark places only where its rays know all walls
+		static float look = 0.0f;
+		if (ped && (look -= dt) <= 0.0f)
+		{
+			look = 0.3f;
+			int room = 0;
+			natives::get_interior_from_char(ped, &room);
+			g_inside = room ? 1 : 2;
+		}
+
 		static float since = 1.0f;
 		if ((since += dt) > 0.25f)
 		{
@@ -472,7 +516,12 @@ namespace lw::weather
 			natives::get_current_weather(&kind);
 			natives::get_current_date(&day, &month);
 			if (h < 24u && m < 60u) { g_hour = static_cast<float>(h) + static_cast<float>(m) / 60.0f; }
-			if (kind < 8u) { g_kind = static_cast<int>(kind); }
+			if (kind < 8u)
+			{
+				g_kind = static_cast<int>(kind);
+				const float want = kind >= 3u ? 1.0f : kind == 2u ? 0.35f : 0.0f, was = g_dull.load(); // the game fades from one weather to the next
+				g_dull = was + (want - was) * 0.03f;
+			}
 			if (month >= 1u && month <= 12u && day >= 1u && day <= 31u) { g_month = static_cast<int>(month); g_day = static_cast<int>(day); }
 			g_clock = true;
 		}
@@ -515,7 +564,16 @@ namespace lw::weather
 		g_page->seaHeight = hs;
 		g_page->whitecaps = whitecaps;
 		g_page->seaLevel = level;
-		std::memcpy(g_page->waves, grid, sizeof(g_page->waves));
-		std::memcpy(g_page->foam, foam, sizeof(g_page->foam));
+		// switched off, the game has its own water and the renderer must not see ours
+		if (g_water)
+		{
+			std::memcpy(g_page->waves, grid, sizeof(g_page->waves));
+			std::memcpy(g_page->foam, foam, sizeof(g_page->foam));
+		}
+		else
+		{
+			std::memset(g_page->waves, 0, sizeof(g_page->waves));
+			std::memset(g_page->foam, 0, sizeof(g_page->foam));
+		}
 	}
 }

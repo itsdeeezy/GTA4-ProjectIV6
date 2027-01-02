@@ -36,6 +36,7 @@ namespace lw::natives
 	bool is_char_dead(ped_t ped);
 	bool is_char_in_any_car(ped_t ped);
 	bool is_char_swimming(ped_t ped);
+	void get_interior_from_char(ped_t ped, int* interior);
 	void get_char_coordinates(ped_t ped, float* x, float* y, float* z);
 	void get_char_heading(ped_t ped, float* heading);
 	void get_char_velocity(ped_t ped, float* x, float* y, float* z);

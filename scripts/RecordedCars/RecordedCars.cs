@@ -98,7 +98,28 @@ public sealed class VIRecordedCars : Script {
             File.AppendAllText(diagnostics,DateTime.UtcNow.ToString("o")+" "+msg+Environment.NewLine);
         }catch(Exception){diagnostics=null;}
     }
-    void Stop(){EndVisual();stopped=true;if(output!=null)output.Dispose();output=null;}
+    System.Threading.Timer refill;
+    bool armed,refillDisabled;
+    void Arm(bool active){
+        if(armed==active || refillDisabled)return;
+        try{
+            if(refill==null)refill=new System.Threading.Timer(Refill,null,-1,-1);
+            refill.Change(active?30:-1,active?15:-1);
+            armed=active;
+        }catch(Exception){armed=false;refillDisabled=true;}
+    }
+    void Refill(object state){
+        // Never touch game objects or take the lock away from a running frame.
+        if(!System.Threading.Monitor.TryEnter(guard))return;
+        try{
+            uint focus;
+            if(!armed || stopped || output==null)return;
+            if(GetWindowThreadProcessId(GetForegroundWindow(),out focus)==0 || focus!=process ||
+               !output.Refill(audio,Environment.TickCount))Arm(false);
+        }catch(Exception){Arm(false);}
+        finally{System.Threading.Monitor.Exit(guard);}
+    }
+    void Stop(){EndVisual();stopped=true;Arm(false);if(refill!=null)refill.Dispose();if(output!=null)output.Dispose();output=null;}
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     double Pedal(){
         double pad=0;
@@ -121,7 +142,8 @@ public sealed class VIRecordedCars : Script {
         if(pad>0)return pad;
         try{return Game.isGameKeyPressed(GameKey.MoveForward)?1:0;}catch(Exception){return 0;}
     }
-    Reading Empty(string reason){sense.Reset();state=reason;return new Reading();}
+    RecordedFeed.RoadTravel travel;
+    Reading Empty(string reason){travel=new RecordedFeed.RoadTravel();sense.Reset();state=reason;return new Reading();}
     Reading Snapshot(){
         uint focus;
         if(Game.Paused || !Player.CanControlCharacter)return Empty("paused or controls blocked");
@@ -143,13 +165,23 @@ public sealed class VIRecordedCars : Script {
         double speed=0;
         try{speed=v.Speed;}catch(Exception){}
         var sampled=sense.Observe(audio,((GTA.@base.iHandleObject)v).Handle,car,key(v),rpm,Pedal(),speed,Environment.TickCount);
+        if(sampled.Running){
+            try {
+                object vfx=app.GetData("VI.Drive.Nitro");
+                sampled.Nitrous=vfx is float && (float)vfx>=10f;
+                Vector3 dir=v.Direction,p=v.Position;
+                sampled.Slip=travel.Read(((GTA.@base.iHandleObject)v).Handle,Environment.TickCount,
+                    p.X,p.Y,p.Z,dir.X,dir.Y,speed,speed>6 &&
+                    GTA.Native.Function.Call<bool>("IS_VEHICLE_ON_ALL_WHEELS",v));
+            }catch(Exception){travel=new RecordedFeed.RoadTravel();sampled.Slip=0;}
+        }else travel=new RecordedFeed.RoadTravel();
         fxVehicle=v;
         state=sampled.Running?sampled.BankId:"unknown route or invalid RPM";
         return sampled;
     }
     void DeviceFault(int now,string why){
         if(output!=null)output.Dispose();
-        EndVisual();output=null;retrying=true;retryAt=now;
+        Arm(false);EndVisual();output=null;retrying=true;retryAt=now;
         audio.Publish(new Reading(),now);
         audio.Read(empty,now);
         Log("Output suspended, retry after 4 s. "+why);
@@ -172,6 +204,7 @@ public sealed class VIRecordedCars : Script {
                 if(output!=null && !output.Tick(snapshot.Running,audio,now)){
                     DeviceFault(now,"buffer submission");return;
                 }
+                Arm(snapshot.Running && output!=null);
                 DrawVisual(snapshot,now,pops,up,down);
                 if(diagnostics!=null && (lastState!=state || (snapshot.Running && unchecked((uint)(now-lastLog))>=1000))){
                     lastState=state;lastLog=now;

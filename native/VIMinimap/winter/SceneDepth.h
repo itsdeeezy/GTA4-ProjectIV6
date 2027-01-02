@@ -28,7 +28,7 @@ static bool program(IDirect3DDevice9* d){
  if(psh&&vsh&&pshLog)return true;if(bad)return false;
   bad=true;HMODULE lib=LoadLibraryA("d3dcompiler_47.dll");auto cc=lib?Brew::with(lib):nullptr;if(!cc)return false;
   const char* text[3]={"float4 at:register(c0);struct O{float4 p:POSITION;float2 u:TEXCOORD0;};O main(float4 p:POSITION){O o;o.p=p;o.u=float2(p.x*.5+.5,.5-p.y*.5)+at.xy;return o;}",
-   "sampler2D z:register(s0);float4 lens:register(c0);float4 main(float2 u:TEXCOORD0):COLOR0{return 1/max((tex2D(z,u).r-lens.x)/lens.y,1e-7);}",
+   "sampler2D z:register(s0);float4 lens:register(c0);float4 main(float2 u:TEXCOORD0):COLOR0{float w=1/max((tex2D(z,u).r-lens.x)/lens.y,1e-7);clip(lens.z>0&&w>300?-1:1);return w;}",
    "sampler2D z:register(s0);float4 lens:register(c0);float4 lg:register(c1);void main(float2 u:TEXCOORD0,out float4 c:COLOR0,out float o:DEPTH){float w=lg.x*exp2(tex2D(z,u).r*lg.y);c=w;o=saturate(lens.x+lens.y/w);}"};
   for(int i=0;i<3;i++){ID3DBlob *b=nullptr,*e=nullptr;if(FAILED(cc(text[i],strlen(text[i]),"depth",nullptr,nullptr,"main",i?"ps_3_0":"vs_3_0",0,0,&b,&e)))return false;
    HRESULT hr=i?d->CreatePixelShader((const DWORD*)b->GetBufferPointer(),i==1?&psh:&pshLog):d->CreateVertexShader((const DWORD*)b->GetBufferPointer(),&vsh);b->Release();if(FAILED(hr))return false;}
@@ -55,6 +55,10 @@ static bool take(IDirect3DDevice9* d){
  // (limited first, every distance came out as -1000000 and nothing that asks for it ever did anything).
  const float A=vp[2]*vp[3]+vp[6]*vp[7]+vp[10]*vp[11];lens[0]=A;lens[1]=vp[14]-A*vp[15];lens[2]=1.f/g_bbW;lens[3]=1.f/g_bbH;
  const bool turn=logs&&made!=g_presents,own=logs&&!turn&&plain;                          // first the game's own depth, turned; later in the frame ours, with our snow in it
+ // The second time the exact distances of the first stay where they are beyond 300 m: nothing of ours is worth it there. Worked out again from 24 bits, sky came
+ // back a few parts in a thousand nearer or not, by the last digit of this picture's camera. With a moving camera the whole picture flashed.
+ // Preserve lens.zw for the motion shader in SceneFocus.
+ const float decode[4]={A,lens[1],own?1.f:0.f,0.f};
  const float lg[4]={logNear,logSpan,0,0};
  IDirect3DSurface9* rt=nullptr,*ds=nullptr;if(FAILED(d->GetRenderTarget(0,&rt))||!rt)return false;d->GetDepthStencilSurface(&ds);
  // The second copy follows geometry which read the first one in s5.
@@ -70,7 +74,7 @@ static bool take(IDirect3DDevice9* d){
     (turn&&FAILED(d->SetDepthStencilSurface(plain)))||FAILED(d->SetTexture(0,own?plainZ:from))){
   restore();return false;
  }
- float half[4]={.5f/g_bbW,.5f/g_bbH,0,0};d->SetVertexShader(vsh);d->SetPixelShader(turn?pshLog:psh);d->SetVertexShaderConstantF(0,half,1);d->SetPixelShaderConstantF(0,lens,1);if(turn)d->SetPixelShaderConstantF(1,lg,1);d->SetFVF(D3DFVF_XYZW);
+ float half[4]={.5f/g_bbW,.5f/g_bbH,0,0};d->SetVertexShader(vsh);d->SetPixelShader(turn?pshLog:psh);d->SetVertexShaderConstantF(0,half,1);d->SetPixelShaderConstantF(0,decode,1);if(turn)d->SetPixelShaderConstantF(1,lg,1);d->SetFVF(D3DFVF_XYZW);
  d->SetSamplerState(0,D3DSAMP_MINFILTER,1);d->SetSamplerState(0,D3DSAMP_MAGFILTER,1);d->SetSamplerState(0,D3DSAMP_MIPFILTER,0);d->SetSamplerState(0,D3DSAMP_SRGBTEXTURE,0);d->SetSamplerState(0,D3DSAMP_ADDRESSU,3);d->SetSamplerState(0,D3DSAMP_ADDRESSV,3);
  for(auto s:{D3DRS_ZENABLE,D3DRS_ZWRITEENABLE,D3DRS_STENCILENABLE,D3DRS_ALPHATESTENABLE,D3DRS_ALPHABLENDENABLE,D3DRS_SCISSORTESTENABLE,D3DRS_SRGBWRITEENABLE,D3DRS_CLIPPLANEENABLE})d->SetRenderState(s,0);
  if(turn&&plain){d->SetRenderState(D3DRS_ZENABLE,TRUE);d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);d->SetRenderState(D3DRS_ZFUNC,D3DCMP_ALWAYS);d->SetRenderState(D3DRS_DEPTHBIAS,0);d->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS,0);}

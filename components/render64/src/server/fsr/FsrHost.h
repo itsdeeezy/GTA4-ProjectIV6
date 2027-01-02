@@ -62,6 +62,8 @@ struct Host {
  }
  ~Host(){
   if(gpu)gpu->finish();
+  // Retire DLSS while the D3D9 textures used by its return copies are still alive.
+  dlss.reset();
   gpu.reset();rt.close();stats();
  }
  // w x h is the scene as it is drawn, ow x oh the finished picture.
@@ -131,7 +133,10 @@ struct Host {
   data[16]=(float)f.w;data[17]=(float)f.h;data[18]=f.nearZ;data[19]=f.farZ;
   data[20]=f.jx/f.w;data[21]=f.jy/f.h;data[22]=ox/f.w;data[23]=oy/f.h;
   data[24]=f.reset?1.f:0.f;data[25]=phase?1.f:0.f;
+  // Depth still comes from the game. Read the same neighbour as Subpixel::fill on a cleared edge.
+  data[26]=Subpixel::corner[0]>.5001f?1.5f/f.w:0.f;data[27]=Subpixel::corner[1]>.5001f?1.5f/f.h:0.f;
   if(FAILED(dev->StretchRect(color,nullptr,source.view.p,nullptr,D3DTEXF_NONE)))return false;
+  Subpixel::fill(dev,color,source.view.p);
   {
    RenderState state(dev);
    if(!state.quad(depth.view.p,found.view.p,ps.p,distance,source.tex.p,
@@ -372,7 +377,7 @@ inline void created(IDirect3DDevice9* d){
   file.poll();
  }
  if(currentDevice)shutdownSR();
- currentDevice=d;scale.start(d);configure(d);
+ currentDevice=d;scale.start(d);scale.unfiltered();scale.filtering(d,file.now.filter);configure(d);
 }
 inline void fail(IDirect3DDevice9* d,const char* why){
  fprintf(book(),"%s, original picture retained\n",why);
@@ -424,6 +429,6 @@ inline void afterPresent(IDirect3DDevice9* d){
  const bool scaleChanged=was.mode!=now.mode||was.frameGen!=now.frameGen||was.dlss!=now.dlss;
  if(changed&&(!flight::enabled()||scaleChanged))configure(d);
  else if(switching)activate(d);
- scale.next(d);
+ scale.next(d);scale.filtering(d,file.now.filter);
 }
 }
