@@ -1548,7 +1548,7 @@ void ProcessDeviceCommandQueue() {
         PULL_U(VertexStreamZeroStride);
         if (iv6rt::rays.sea()) iv6rt::rays.seaMask(pD3DDevice, [&] { pD3DDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride); });
         IV6Amd::drawn('U', PrimitiveCount);
-        if (VertexStreamZeroStride == 24 && PrimitiveCount == 2) IV6Amd::grade(PrimitiveCount, [&] { pD3DDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride); });
+        if (VertexStreamZeroStride == 24 && PrimitiveCount == 2) IV6Amd::grade(PrimitiveCount, [&] { return pD3DDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride); });
         const auto hresult = pD3DDevice->DrawPrimitiveUP(IN PrimitiveType, IN PrimitiveCount, IN IV6Amd::scale.points(pD3DDevice, pVertexStreamZeroData, IV6Amd::Scale::count(PrimitiveType, PrimitiveCount), VertexStreamZeroStride), IN VertexStreamZeroStride);
         CHECK_HR(hresult);
         SEND_OPTIONAL_SERVER_RESPONSE(hresult, currentUID);

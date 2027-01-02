@@ -1,20 +1,93 @@
-# GTA4 - ProjectIV6
+<div align="center">
+
+# Project IV6
+
+**A huge free overhaul for GTA IV: deep snow, ray tracing, a real sky, a modern phone and HUD, and one launcher that sets it all up.**
+
+[![Snowy street under the elevated railway in Project IV6](docs/shots/drive.jpg)](docs/shots/drive.jpg)
+
+### [⬇ Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.6.0/IV6-Launcher-1.0.exe)
+
+[What's new](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.6.0) · [Install](#install-project-iv6-16) · [Known issues](docs/KNOWN_FAULTS.txt) · [Discord](https://discord.gg/k7EHzCDRvQ) · [Report a bug](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
 [![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ)
 
-**[Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.6.0/IV6-Launcher-1.0.exe)** · [Launcher release](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.6.0) · [Mod package](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/data-1.6.0) · [Release notes](docs/CHANGELOG.txt) · [Contribute](CONTRIBUTING.md)
+</div>
 
-Bring winter to Liberty City, switch between Niko, Johnny and Luis, or build a smaller setup with just the features you want. Project IV6 1.6 includes an in-hand phone, garages, street races, a new weapon wheel and a customizable interface.
+## What you get
 
-The HUD is a modified version of [GTA VI-Inspired HUD by Geckomacabre](https://github.com/Geckomacabre/GTA-VI-Inspired-HUD), rewritten for GTA IV with a new minimap and pause map. VI Drive Cam, heat patrols and notice cards also draw on the original mod. [HUD license](docs/LICENSE_GTA-VI-Inspired-HUD.txt)
+| | |
+| --- | --- |
+| **Winter and seasons** | Deep snow with footprints and tire tracks, snow on cars and roofs, holiday lights. The living year brings spring, summer and autumn too. |
+| **Ray tracing** | Lamps, neon and headlights light the street and throw real shadows. Cars, glass and water mirror the city. Path tracing for the fastest cards. |
+| **Sky and weather** | Volumetric clouds, harbor fog, storms that cross the city, the real moon and more than 9,000 real stars. |
+| **Phone, HUD and map** | An in-hand phone with 24 apps, a new minimap and pause map, a new weapon wheel. Or keep GTA IV's own. |
+| **Things to do** | Switch between Niko, Johnny and Luis, garages, street races, car upgrades and new police behavior. |
+| **DLSS and FSR** | Upscaling, smoother edges and frame generation in the game's own graphics menu. |
+
+**Every part has its own switch.** Love the snow but not the phone? Want everything except the snow? Pick it in the launcher.
+
+## The game
+
+All pictures were taken in the game. Select one to see it in full size.
+
+<table>
+<tr>
+<td width="50%"><a href="docs/shots/avenue.jpg"><img src="docs/shots/avenue.jpg" alt="Winter in the city"></a><br><b>Winter in the city</b><br>Snow on streets, cars and trees</td>
+<td width="50%"><a href="docs/shots/street.jpg"><img src="docs/shots/street.jpg" alt="Snow at night"></a><br><b>Snow at night</b><br>Headlights and signs light the snow</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/shots/noon.jpg"><img src="docs/shots/noon.jpg" alt="Real clouds"></a><br><b>Real clouds</b><br>They drift with the wind and follow the weather</td>
+<td width="50%"><a href="docs/shots/night.jpg"><img src="docs/shots/night.jpg" alt="Skyline at night"></a><br><b>Skyline at night</b><br>Sharp windows, no flat haze</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/shots/morning.jpg"><img src="docs/shots/morning.jpg" alt="Harbor fog"></a><br><b>Harbor fog</b><br>Low fog over the river in the morning</td>
+<td width="50%"><a href="docs/shots/sunset.jpg"><img src="docs/shots/sunset.jpg" alt="Without snow"></a><br><b>Without snow</b><br>Autumn evening. Turn winter off or let the seasons change</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/shots/water.jpg"><img src="docs/shots/water.jpg" alt="Water"></a><br><b>Water</b><br>GTA IV’s own water with traced reflections</td>
+<td width="50%"><a href="docs/shots/storm.jpg"><img src="docs/shots/storm.jpg" alt="Storms"></a><br><b>Storms</b><br>Bad weather moves across the city</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/shots/paint.jpg"><img src="docs/shots/paint.jpg" alt="Car paint"></a><br><b>Car paint</b><br>Clear lacquer that mirrors the street, with ray tracing</td>
+<td width="50%"><a href="docs/shots/nitrous.jpg"><img src="docs/shots/nitrous.jpg" alt="Nitrous"></a><br><b>Nitrous</b><br>Flames straight out of the exhaust pipes</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/shots/options.jpg"><img src="docs/shots/options.jpg" alt="Change it while you play"></a><br><b>Change it while you play</b><br>Hold V or Back to open the options</td>
+<td width="50%"><a href="docs/shots/rtx.jpg"><img src="docs/shots/rtx.jpg" alt="Works with GTA4 RTX"></a><br><b>Works with GTA4 RTX</b><br>Prefer RTX Remix? The launcher can set that up too</td>
+</tr>
+</table>
+
+## The launcher
+
+One small program finds your game, downloads the mod, backs up your saves and installs what you picked. It also updates, repairs and removes it.
 
 ![Project IV6 Windows launcher](docs/launcher.png)
+
+<table>
+<tr>
+<td width="50%"><a href="docs/interface.png"><img src="docs/interface.png" alt="Pick your features"></a><br><b>Pick your features</b><br>Compare menus, maps and HUDs before you install</td>
+<td width="50%"><a href="docs/phone.png"><img src="docs/phone.png" alt="Choose your phone"></a><br><b>Choose your phone</b><br>Real pictures of every handset</td>
+</tr>
+</table>
+
+- **Recommended, No Snow, Snow Only or Custom** with one click
+- **Backups** of saves, scripts and settings, and a restore button
+- **Mod settings** with search and graphics presets from Performance to Path tracing
+- **GTA4 RTX setup** straight from its official GitHub page
+
+## What to expect
+
+- **Free and unofficial.** You need your own copy of GTA IV. Neither download contains it.
+- **Ray tracing and frame generation start off.** Turn them on if your graphics card can handle it.
+- **Winter costs fps**, more in busy places. The Performance preset and the snow settings help.
+- **It's a big mod for an old game.** A few problems are still open, including a rare crash at startup. Read the [known issues](docs/KNOWN_FAULTS.txt) first.
 
 ## Install Project IV6 1.6
 
 You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or Rockstar, 64-bit Windows 10 or 11, WebView2 Runtime and about 8 GB free on the game drive in addition to the 5.8 GB download. The launcher and mod download do not include GTA IV.
 
-1. **Download just the launcher EXE above.** It fetches the full mod from GitHub for you. The source archives are for developers.
+1. **Download just the [launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.6.0/IV6-Launcher-1.0.exe).** It fetches the full mod from GitHub for you. The source archives are for developers.
 2. **Prepare your game.** Close GTA IV. The launcher can [back up](#backups) your saves, scripts and mod settings for you. Remove or disable older IV6 installations and standalone versions of its modules. Leave save slots 10–12 free if you use Character Switch.
 3. **Open the launcher.** Check the detected game folder or select the one containing `GTAIV.exe`. Choose your features, then select **Review setup → Save beside launcher**. Use **Save as…** for another drive. You can also download IV6 from Game setup. The launcher joins the three parts and verifies the complete ZIP. To pause and resume, leave the partial download in place and choose the same ZIP name in the same folder when you restart the download. If you already have the original full 1.6 ZIP, select it to skip the download.
 4. **Choose graphics and features.** Use **Standard** and **Recommended** for the full setup. Choose **No Snow** for everything except the snow, so Liberty City keeps its GTA IV look. Choose **Snow Only** to keep the original GTA IV interface and phone with snow, weather and footprints. Pick **Custom** to compare pause menus, radar, phone models and camera views. Use the magnifier to enlarge a screenshot. The launcher uses the feature rules from the 1.6 FOMOD installer.
@@ -23,14 +96,6 @@ You'll need **your own copy of GTA IV Complete Edition 1.2.0.59** from Steam or 
 **Snow Only** runs without the IV6 minimap script. In a Recommended or Custom installation, the minimap and winter have independent switches in **Mod settings**. The native graphics plugin still has its original filename, `VIMinimap.asi`, because other modules use it too. Keep it installed.
 
 **Snow Only** skips optional cars, phone apps and gameplay modules. It turns off holiday decorations, ice hazards and cold effects. All presets use the same download, and No Snow installs the snow files too, so you can switch winter on later in **Mod settings**. Shared IV6 components, the options menu and manual snowball throws (Shift+G) remain available. To switch an existing launcher installation to Snow Only, restore it in **Help & repair**, then choose **Features → Snow Only**.
-
-<details>
-<summary>Compare menus and phones in the launcher</summary>
-
-![Pause menus and interface colours](docs/interface.png)
-![Handset styles](docs/phone.png)
-
-</details>
 
 Need help? Use **Help & repair → [Get help on Discord](https://discord.gg/k7EHzCDRvQ)** or [open a GitHub issue](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues).
 
@@ -48,7 +113,7 @@ If you prefer to assemble the ZIP yourself, download all three parts from the [1
 copy /b IV6-1.6.zip.001+IV6-1.6.zip.002+IV6-1.6.zip.003 IV6-1.6.zip
 ```
 
-The first two parts are each 2,000,000,000 bytes. The last is 1,835,031,107 bytes. The assembled ZIP is 5,835,031,107 bytes. Verify its SHA-256 in PowerShell.
+The first two parts are each 2,000,000,000 bytes. The last is 1,835,031,578 bytes. The assembled ZIP is 5,835,031,578 bytes. Verify its SHA-256 in PowerShell.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.6.zip'
@@ -57,7 +122,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\IV6-1.6.zip'
 Expected SHA-256
 
 ```text
-7e75d962a8f039c57b5f95ae1a29766bc6b005af783b46ceaffe823c6fe15cec
+fee21bb75d08f527bc699d9c0f6f4283ebdad7812a3cce296b6a11bc5599326f
 ```
 
 If the hash matches, choose `IV6-1.6.zip` in the launcher. If it differs, check the filenames and download the parts again before installing.
@@ -165,107 +230,7 @@ The Rust launcher and original code owned exclusively by itsdeeezy are available
 
 ## Credits and permissions
 
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
-
-RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
+The HUD is a modified version of [GTA VI-Inspired HUD by Geckomacabre](https://github.com/Geckomacabre/GTA-VI-Inspired-HUD), rewritten for GTA IV with a new minimap and pause map. VI Drive Cam, heat patrols and notice cards also draw on the original mod. [HUD license](docs/LICENSE_GTA-VI-Inspired-HUD.txt)
 
 RTX graphics use [gta4-rtx](https://github.com/xoxor4d/gta4-rtx) by xoxor4d. It is not part of this download. The launcher fetches the original files from its GitHub page.
 

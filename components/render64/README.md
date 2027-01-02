@@ -91,5 +91,5 @@ With the smaller presets the game still believes it draws at full size. [FsrScal
 To build the server, add these include folders: `Kits/FidelityFX` from [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0), the Vulkan headers and `include` from [NVIDIA DLSS 310.9](https://github.com/NVIDIA/DLSS). Link `nvsdk_ngx_s.lib` from the same download. NVIDIA's files are not in this repository. `FsrProbe.cpp` is a standalone test. It draws test scenes with every preset in a small hidden window and needs the path of a DXVK `d3d9.dll` and of the folder with the three `amd_fidelityfx_*_vk.dll` files.
 
 ```text
-a06a41b888e1e1e49f8e7e70110fb3957a29b7f65fb1cfe69f5e9de01f9300ad  IV6Render64/IV6Render64.exe (1.6)
+e8289da1d8596d12346bf75d3bd2b6f21aab2c1d5904d07cc76d38525fa819ed  IV6Render64/IV6Render64.exe (1.6)
 ```

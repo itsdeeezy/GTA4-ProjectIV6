@@ -172,14 +172,26 @@ struct Host {
   if(FAILED(dev->GetTexture(0,&in.p))||!in.p||in.p->GetType()!=D3DRTYPE_TEXTURE||FAILED(((IDirect3DTexture9*)in.p)->GetLevelDesc(0,&a))||!(a.Usage&D3DUSAGE_RENDERTARGET)||
      FAILED(dev->GetRenderTarget(0,&to.p))||!to.p||FAILED(to.p->GetDesc(&b))||FAILED(dev->GetViewport(&v)))return;
   if(a.Width!=f.ow||a.Height!=f.oh||b.Width!=f.ow||b.Height!=f.oh||v.Width!=f.ow||v.Height!=f.oh)return;
-  DWORD blend=0;dev->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend);if(blend)return;
+  DWORD blend=0;RECT cut{};
+  if(FAILED(dev->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))||FAILED(dev->GetScissorRect(&cut))){
+   pending=false;skips+=between;return;
+  }
+  if(blend)return;
+  // From this point a failed operation may leave a mix of graded and
+  // ungraded images. Discard only these extras, preserving normal present.
+  auto reject=[&]{pending=false;skips+=between;};
   // The last smoothing belongs before the gamma, as it does for the real picture.
-  if(up){RenderState state(dev);for(unsigned k=0;k<between;k++){Texture& m=k?more[k-1]:interpolated;if(!smooth(state,output,m)||FAILED(dev->StretchRect(output.view.p,nullptr,m.view.p,nullptr,D3DTEXF_NONE)))return;}}
-  Texture* all[4]={up?&clean:&output,&interpolated,&more[0],&more[1]};RECT cut{};dev->GetScissorRect(&cut);bool ok=true;
+  if(up){RenderState state(dev);for(unsigned k=0;k<between;k++){Texture& m=k?more[k-1]:interpolated;if(!smooth(state,output,m)||FAILED(dev->StretchRect(output.view.p,nullptr,m.view.p,nullptr,D3DTEXF_NONE))){reject();return;}}}
+  Texture* all[4]={up?&clean:&output,&interpolated,&more[0],&more[1]};bool ok=true;
   for(unsigned k=0;k<=between&&ok;k++){
-   ok=SUCCEEDED(dev->SetRenderTarget(0,finalFrame.view.p))&&SUCCEEDED(dev->SetViewport(&v))&&SUCCEEDED(dev->SetTexture(0,all[k]->tex.p));if(ok)again();
+   ok=SUCCEEDED(dev->SetRenderTarget(0,finalFrame.view.p))&&SUCCEEDED(dev->SetViewport(&v))&&SUCCEEDED(dev->SetTexture(0,all[k]->tex.p));if(ok)ok=SUCCEEDED(again());
    ok=ok&&SUCCEEDED(dev->StretchRect(finalFrame.view.p,nullptr,all[k]->view.p,nullptr,D3DTEXF_NONE));}
-  dev->SetRenderTarget(0,to.p);dev->SetViewport(&v);dev->SetScissorRect(&cut);dev->SetTexture(0,in.p);
+  // Attempt each restore even if an earlier call failed.
+  if(FAILED(dev->SetRenderTarget(0,to.p)))ok=false;
+  if(FAILED(dev->SetViewport(&v)))ok=false;
+  if(FAILED(dev->SetScissorRect(&cut)))ok=false;
+  if(FAILED(dev->SetTexture(0,in.p)))ok=false;
+  if(!ok){reject();return;}
   evened=true;grades++;
  }
 #ifdef IV6_RAYS_LIVE

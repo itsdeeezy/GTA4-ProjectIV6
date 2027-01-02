@@ -44,6 +44,7 @@ struct Dlss : Card {
   const auto started=frame?sr_flight::Clock::time_point{}:sr_flight::Clock::now();
   const bool ok=(warm?warm->feature:sr).evaluate(cmd.Get(),f,colour.r.Get(),depth.r.Get(),motion.r.Get(),crisp.on()?crisp.soft.Get():out.r.Get());
   if(ok&&crisp.on())crisp.work(cmd.Get(),f.reset||!frame);
+  else crisp.fresh=true;  // No current history exists if this dispatch was skipped.
   if(!frame)sr_flight::elapsed(log,"first live evaluation recording",started);
   if(times){cmd->EndQuery(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);cmd->ResolveQueryData(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);}
   if(ok&&between){

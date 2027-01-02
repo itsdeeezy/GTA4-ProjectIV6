@@ -31,6 +31,7 @@ static class Together
 
     // The native crash code alone cannot tell which managed method failed.
     // Keep this local and bounded. Do not include messages, arguments or file paths.
+    static readonly object failureGate = new object();
     static int listening;
     static void WatchFailures()
     {
@@ -62,7 +63,24 @@ static class Together
                     text.Append(method.Name);
                 }
             }
-            File.AppendAllText(logPath, text.ToString(0, Math.Min(text.Length, 2048)) + Environment.NewLine);
+            var line = text.ToString(0, Math.Min(text.Length, 2048)).Replace('\n', ' ').Replace('\r', ' ') + Environment.NewLine;
+            // Prepare replaces VIHost.log next launch. Keep bounded failure
+            // metadata across retries. Never copy exception messages or paths.
+            try { File.AppendAllText(logPath, line); } catch { }
+            string history = Path.ChangeExtension(logPath, "failures.log");
+            if (!Monitor.TryEnter(failureGate, 20)) return;
+            try {
+                using (var file = new FileStream(history, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read)) {
+                    const int limit = 32768;
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(line);
+                    if (file.Length > limit) return;
+                    if (file.Length + bytes.Length > limit) file.SetLength(0);
+                    file.Position = file.Length;
+                    file.Write(bytes, 0, bytes.Length);
+                    file.Flush();
+                }
+            }
+            finally { Monitor.Exit(failureGate); }
         } catch { }
     }
 
@@ -140,7 +158,7 @@ static class Together
         if (faults >= 3) { if (guests != null && !first) try { if (Last(me)) { for (int i = guests.Count - 1; i >= 0; i--) if (!guests[i].gone && !guests[i].busy) Release(guests[i]); guests.RemoveAll(q => q.gone); if (guests.Count == 0) { guests = null; state = -1; } } } catch { } return; }
         try { Run(me, first); }
         catch (ThreadAbortException) { throw; }
-        catch (Exception x) { faults++; Log("error " + faults + " in here: " + x); }
+        catch (Exception x) { faults++; ReportError("host tick " + faults, x); }
     }
     static void Run(Script me, bool first)
     {
@@ -148,7 +166,7 @@ static class Together
         if (state == 0)
         {
             if (first) return;
-            if (began == DateTime.MinValue) { began = DateTime.Now; try { Prepare(); if (!wanted) { state = -1; Log("off (ScriptsTogether = 0)"); } } catch (Exception x) { state = -1; Log("off, every script keeps its thread: " + x.Message); } return; }
+            if (began == DateTime.MinValue) { began = DateTime.Now; try { Prepare(); if (!wanted) { state = -1; Log("off (ScriptsTogether = 0)"); } } catch (Exception x) { state = -1; ReportError("host prepare, separate threads", x); } return; }
             if ((DateTime.Now - began).TotalSeconds < 4) return;            // every script has begun and VIFast has tested itself
             state = 1;
         }
@@ -156,7 +174,7 @@ static class Together
         if (guests == null)
         {
             if (first || apart || !Last(me)) return;
-            try { Collect(); } catch (Exception x) { state = -1; Log("off: " + x.Message); if (guests != null) foreach (Guest g in guests) Release(g); }
+            try { Collect(); } catch (Exception x) { state = -1; ReportError("host collect, separate threads", x); if (guests != null) foreach (Guest g in guests) Release(g); }
             return;
         }
         if (apart)
