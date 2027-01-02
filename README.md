@@ -8,9 +8,9 @@
 
 ### [⬇ Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.6.0/IV6-Launcher-1.0.exe)
 
-[What's new](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.6.0) · [Install](#install-project-iv6-16) · [Known issues](docs/KNOWN_FAULTS.txt) · [Discord](https://discord.gg/k7EHzCDRvQ) · [Report a bug](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose) · [Contribute](CONTRIBUTING.md)
+[What's new](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/tag/v1.6.0) · [Install](#install-project-iv6-16) · [Known issues](docs/KNOWN_FAULTS.txt) · [YouTube](https://www.youtube.com/@ItsDeeezyyy) · [Discord](https://discord.gg/k7EHzCDRvQ) · [Report a bug](https://github.com/itsdeeezy/GTA4-ProjectIV6/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
-[![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ)
+[![Join Deezy’s World on Discord](docs/discord.svg)](https://discord.gg/k7EHzCDRvQ) [![Subscribe to ItsDeeezy on YouTube](https://img.shields.io/badge/YouTube-ItsDeeezy-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@ItsDeeezyyy)
 
 </div>
 
@@ -57,6 +57,12 @@ All pictures were taken in the game. Select one to see it in full size.
 <td width="50%"><a href="docs/shots/rtx.jpg"><img src="docs/shots/rtx.jpg" alt="Works with GTA4 RTX"></a><br><b>Works with GTA4 RTX</b><br>Prefer RTX Remix? The launcher can set that up too</td>
 </tr>
 </table>
+
+## Watch it in motion
+
+[![Project IV6 Update 1.5 trailer on YouTube](https://img.youtube.com/vi/79JqyeNL3_4/maxresdefault.jpg)](https://www.youtube.com/watch?v=79JqyeNL3_4)
+
+That's the snow trailer from update 1.5. More trailers, showcases and guides are on **[my YouTube channel, ItsDeeezy](https://www.youtube.com/@ItsDeeezyyy)**. Subscribe to see the next updates first.
 
 ## The launcher
 
