@@ -4,7 +4,7 @@
 
 **A huge free overhaul for GTA IV: deep snow, ray tracing, a real sky, a modern phone and HUD, and one launcher that sets it all up.**
 
-[![Snowy street under the elevated railway in Project IV6](docs/shots/drive.jpg)](docs/shots/drive.jpg)
+[![Project IV6 Update 1.6](docs/thumbnail.jpg)](docs/thumbnail.jpg)
 
 ### [⬇ Download the Windows launcher](https://github.com/itsdeeezy/GTA4-ProjectIV6/releases/download/v1.6.0/IV6-Launcher-1.0.exe)
 
