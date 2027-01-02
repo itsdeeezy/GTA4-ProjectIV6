@@ -232,7 +232,7 @@ If you need the full ZIP for a build, the launcher downloads the [1.6 data packa
 
 ## Source and licensing
 
-The Rust launcher and original code owned exclusively by itsdeeezy are available under the [MIT License](LICENSE). You may use that code commercially with the copyright and license notices intact. See [licensing by component](LICENSING.md) for the limits on adaptations, third-party code, art and recordings. The source tree and reusable mod package are separate so players only need to download the launcher manually.
+The launcher and all original code by itsdeeezy are free software under the [GNU GPL version 3](LICENSE) or later. Use it, change it and share it. If you share something built from it, share its source under the same license too. Versions up to 1.6.0 were MIT and stay MIT. See [licensing by component](LICENSING.md) for the limits on adaptations, third-party code, art and recordings. The source tree and reusable mod package are separate so players only need to download the launcher manually.
 
 ## Credits and permissions
 

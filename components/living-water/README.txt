@@ -59,4 +59,4 @@ Needs Visual Studio or the Build Tools with the C++ workload (x86 toolset).
 
 Licence
 -------
-MIT for our code (src/), MinHook BSD-2 and pocketfft BSD-3, see LICENSE.
+GPL-3.0-or-later for our code (src/), MinHook BSD-2 and pocketfft BSD-3, see LICENSE.

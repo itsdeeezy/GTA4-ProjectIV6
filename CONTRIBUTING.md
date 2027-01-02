@@ -57,4 +57,4 @@ Run the [native build](native/README.md) from a Visual Studio x86 tools prompt. 
 
 Only the project owner can merge into `main`, create release tags and publish releases. Every pull request is reviewed first, and your changes stay in your fork until then.
 
-Only submit work you have permission to share. Preserve existing licenses and credits, including the [HUD terms](docs/LICENSE_GTA-VI-Inspired-HUD.txt). Keep game files, third-party downloads, saves, binaries, private paths, credentials and raw personal logs out of commits. Check the staged diff before pushing.
+Only submit work you have permission to share. Your code goes into the project under the [GPL version 3 or later](LICENSE), with the [additional permission](LICENSING.md#additional-permission) for DLSS, FSR and Script Hook. Preserve existing licenses and credits, including the [HUD terms](docs/LICENSE_GTA-VI-Inspired-HUD.txt). Keep game files, third-party downloads, saves, binaries, private paths, credentials and raw personal logs out of commits. Check the staged diff before pushing.
